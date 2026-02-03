@@ -1,0 +1,405 @@
+/**
+ * Executor Agent
+ * Executes approved trades on Hyperliquid
+ * Manages orders, stop losses, and take profits
+ */
+
+import { BaseAgent } from './base.js';
+import { TradeIdea, Position, AgentMessage } from '../lib/types.js';
+import { getHyperliquidClient, HyperliquidClient } from '../lib/hyperliquid.js';
+
+interface ActiveTrade {
+  idea: TradeIdea;
+  orderId?: string;
+  status: 'pending' | 'open' | 'closed' | 'failed';
+  entryPrice?: number;
+  size?: number;
+  stopLossOrderId?: string;
+  takeProfitOrderId?: string;
+  openedAt?: Date;
+  closedAt?: Date;
+  pnl?: number;
+}
+
+interface ExecutePayload {
+  idea?: TradeIdea;
+  action?: 'close_all' | 'close_position';
+  asset?: string;
+  reason?: string;
+  riskParams?: {
+    positionSize: number;
+    adjustedStopLoss?: number;
+  };
+}
+
+export class ExecutorAgent extends BaseAgent {
+  private client: HyperliquidClient;
+  private activeTrades: Map<string, ActiveTrade> = new Map();
+  private tradeHistory: ActiveTrade[] = [];
+  private readonly maxHistorySize = 100;
+
+  constructor() {
+    super('executor', {
+      interval: 5000, // Check orders every 5 seconds
+    });
+    
+    this.client = getHyperliquidClient();
+  }
+
+  async init(): Promise<void> {
+    this.log('Initializing trade executor');
+    
+    // Register handlers
+    this.on('execute', this.handleExecute.bind(this));
+    
+    // Verify connection
+    if (!this.client.canSign()) {
+      this.log('⚠️ No wallet configured - running in simulation mode', 'warn');
+    } else {
+      this.log(`Wallet: ${this.client.getAddress()}`);
+    }
+  }
+
+  async tick(): Promise<void> {
+    // Check status of active trades
+    for (const [id, trade] of this.activeTrades.entries()) {
+      if (trade.status === 'pending') {
+        await this.checkOrderStatus(id, trade);
+      } else if (trade.status === 'open') {
+        await this.monitorPosition(id, trade);
+      }
+    }
+  }
+
+  private async handleExecute(message: AgentMessage): Promise<void> {
+    const payload = message.payload as ExecutePayload;
+    
+    if (payload.action === 'close_all') {
+      await this.closeAllPositions(payload.reason || 'Manual close');
+      return;
+    }
+    
+    if (payload.action === 'close_position' && payload.asset) {
+      await this.closePosition(payload.asset, payload.reason || 'Manual close');
+      return;
+    }
+    
+    if (payload.idea && payload.riskParams) {
+      await this.executeTrade(payload.idea, payload.riskParams);
+    }
+  }
+
+  private async executeTrade(
+    idea: TradeIdea, 
+    riskParams: { positionSize: number; adjustedStopLoss?: number }
+  ): Promise<void> {
+    const trade: ActiveTrade = {
+      idea,
+      status: 'pending',
+    };
+    
+    this.activeTrades.set(idea.id, trade);
+    
+    try {
+      // Get current price for size calculation
+      const marketData = await this.client.getMarketData(idea.asset);
+      const currentPrice = marketData.price;
+      
+      if (currentPrice <= 0) {
+        throw new Error(`Invalid price for ${idea.asset}`);
+      }
+      
+      // Calculate size in asset units
+      const size = riskParams.positionSize / currentPrice;
+      const isBuy = idea.direction === 'long';
+      
+      this.log(`Executing: ${idea.direction.toUpperCase()} ${idea.asset} | $${riskParams.positionSize.toFixed(2)} (${size.toFixed(4)} units)`);
+      
+      if (!this.client.canSign()) {
+        // Simulation mode
+        this.log('[SIMULATION] Order would be placed', 'warn');
+        trade.status = 'open';
+        trade.entryPrice = currentPrice;
+        trade.size = size;
+        trade.openedAt = new Date();
+        
+        // Simulate stop loss
+        if (riskParams.adjustedStopLoss) {
+          this.log(`[SIMULATION] Stop loss at ${riskParams.adjustedStopLoss.toFixed(2)}`);
+        }
+        
+        this.broadcastTradeUpdate(trade);
+        return;
+      }
+      
+      // Place limit order at mark price (more reliable than IOC on testnet)
+      const result = await this.client.placeLimitOrder({
+        asset: idea.asset,
+        isBuy,
+        size,
+        price: currentPrice,
+        postOnly: false, // GTC order
+      });
+      
+      trade.orderId = result.orderId;
+      trade.status = result.status === 'ok' ? 'open' : 'failed';
+      
+      if (trade.status === 'open') {
+        trade.entryPrice = currentPrice; // Will be updated with actual fill
+        trade.size = size;
+        trade.openedAt = new Date();
+        
+        // Place stop loss order
+        if (riskParams.adjustedStopLoss) {
+          await this.placeStopLoss(trade, riskParams.adjustedStopLoss);
+        }
+        
+        // Place take profit order
+        const takeProfitPrice = this.calculateTakeProfit(
+          currentPrice, 
+          riskParams.adjustedStopLoss || currentPrice * (isBuy ? 0.97 : 1.03),
+          isBuy
+        );
+        await this.placeTakeProfit(trade, takeProfitPrice);
+        
+        this.log(`Order filled: ${result.orderId}`);
+      } else {
+        this.log(`Order failed: ${result.status}`, 'error');
+      }
+      
+      this.broadcastTradeUpdate(trade);
+      
+    } catch (err) {
+      trade.status = 'failed';
+      this.log(`Execution failed: ${err}`, 'error');
+      this.broadcastTradeUpdate(trade);
+    }
+  }
+
+  private async placeStopLoss(trade: ActiveTrade, stopPrice: number): Promise<void> {
+    if (!trade.entryPrice || !trade.size) return;
+    
+    const isBuy = trade.idea.direction === 'long';
+    
+    try {
+      const result = await this.client.placeLimitOrder({
+        asset: trade.idea.asset,
+        isBuy: !isBuy, // Opposite direction to close
+        size: trade.size,
+        price: stopPrice,
+        reduceOnly: true,
+      });
+      
+      trade.stopLossOrderId = result.orderId;
+      this.log(`Stop loss set at ${stopPrice.toFixed(2)}`);
+    } catch (err) {
+      this.log(`Failed to set stop loss: ${err}`, 'warn');
+    }
+  }
+
+  private async placeTakeProfit(trade: ActiveTrade, tpPrice: number): Promise<void> {
+    if (!trade.entryPrice || !trade.size) return;
+    
+    const isBuy = trade.idea.direction === 'long';
+    
+    try {
+      const result = await this.client.placeLimitOrder({
+        asset: trade.idea.asset,
+        isBuy: !isBuy,
+        size: trade.size,
+        price: tpPrice,
+        reduceOnly: true,
+      });
+      
+      trade.takeProfitOrderId = result.orderId;
+      this.log(`Take profit set at ${tpPrice.toFixed(2)}`);
+    } catch (err) {
+      this.log(`Failed to set take profit: ${err}`, 'warn');
+    }
+  }
+
+  private calculateTakeProfit(entry: number, stopLoss: number, isLong: boolean): number {
+    const riskDistance = Math.abs(entry - stopLoss);
+    const rewardDistance = riskDistance * 2; // 2:1 R:R
+    
+    return isLong 
+      ? entry + rewardDistance
+      : entry - rewardDistance;
+  }
+
+  private async checkOrderStatus(id: string, trade: ActiveTrade): Promise<void> {
+    // In production, would poll Hyperliquid for order status
+    // For now, assume orders fill quickly
+  }
+
+  private async monitorPosition(id: string, trade: ActiveTrade): Promise<void> {
+    if (!trade.entryPrice || !trade.size) return;
+    
+    try {
+      const marketData = await this.client.getMarketData(trade.idea.asset);
+      const currentPrice = marketData.price;
+      const isLong = trade.idea.direction === 'long';
+      
+      // Calculate unrealized P&L
+      const pnlPercent = isLong
+        ? ((currentPrice - trade.entryPrice) / trade.entryPrice) * 100
+        : ((trade.entryPrice - currentPrice) / trade.entryPrice) * 100;
+      
+      const pnl = trade.size * trade.entryPrice * (pnlPercent / 100);
+      trade.pnl = pnl;
+      
+      // Check if position was closed (by SL or TP)
+      const address = this.client.getAddress();
+      if (address) {
+        const portfolio = await this.client.getPortfolio(address);
+        const hasPosition = portfolio.positions.some(p => p.asset === trade.idea.asset);
+        
+        if (!hasPosition && trade.status === 'open') {
+          trade.status = 'closed';
+          trade.closedAt = new Date();
+          this.moveToHistory(id, trade);
+          this.log(`Position closed: ${trade.idea.asset} | P&L: $${pnl.toFixed(2)} (${pnlPercent.toFixed(2)}%)`);
+        }
+      }
+    } catch (err) {
+      // Ignore monitoring errors
+    }
+  }
+
+  private async closeAllPositions(reason: string): Promise<void> {
+    this.log(`Closing all positions: ${reason}`, 'warn');
+    
+    if (!this.client.canSign()) {
+      this.log('[SIMULATION] Would close all positions', 'warn');
+      
+      // Mark all trades as closed
+      for (const [id, trade] of this.activeTrades.entries()) {
+        if (trade.status === 'open') {
+          trade.status = 'closed';
+          trade.closedAt = new Date();
+          this.moveToHistory(id, trade);
+        }
+      }
+      return;
+    }
+    
+    try {
+      await this.client.cancelAllOrders();
+      
+      // Close each position
+      const address = this.client.getAddress();
+      const portfolio = await this.client.getPortfolio(address);
+      
+      for (const position of portfolio.positions) {
+        await this.client.placeMarketOrder({
+          asset: position.asset,
+          isBuy: position.side === 'short', // Opposite to close
+          size: position.size,
+          reduceOnly: true,
+        });
+      }
+      
+      // Mark all trades as closed
+      for (const [id, trade] of this.activeTrades.entries()) {
+        if (trade.status === 'open') {
+          trade.status = 'closed';
+          trade.closedAt = new Date();
+          this.moveToHistory(id, trade);
+        }
+      }
+      
+      this.log('All positions closed');
+    } catch (err) {
+      this.log(`Failed to close positions: ${err}`, 'error');
+    }
+  }
+
+  private async closePosition(asset: string, reason: string): Promise<void> {
+    this.log(`Closing ${asset}: ${reason}`);
+    
+    // Find the trade
+    let tradeEntry: [string, ActiveTrade] | undefined;
+    for (const entry of this.activeTrades.entries()) {
+      if (entry[1].idea.asset === asset && entry[1].status === 'open') {
+        tradeEntry = entry;
+        break;
+      }
+    }
+    
+    if (!tradeEntry) {
+      this.log(`No open trade found for ${asset}`, 'warn');
+      return;
+    }
+    
+    const [id, trade] = tradeEntry;
+    
+    if (!this.client.canSign()) {
+      this.log('[SIMULATION] Would close position', 'warn');
+      trade.status = 'closed';
+      trade.closedAt = new Date();
+      this.moveToHistory(id, trade);
+      return;
+    }
+    
+    try {
+      // Cancel existing orders
+      if (trade.stopLossOrderId) {
+        await this.client.cancelOrder(asset, parseInt(trade.stopLossOrderId));
+      }
+      if (trade.takeProfitOrderId) {
+        await this.client.cancelOrder(asset, parseInt(trade.takeProfitOrderId));
+      }
+      
+      // Close position
+      await this.client.placeMarketOrder({
+        asset,
+        isBuy: trade.idea.direction === 'short',
+        size: trade.size || 0,
+        reduceOnly: true,
+      });
+      
+      trade.status = 'closed';
+      trade.closedAt = new Date();
+      this.moveToHistory(id, trade);
+      
+      this.log(`Position closed: ${asset}`);
+    } catch (err) {
+      this.log(`Failed to close ${asset}: ${err}`, 'error');
+    }
+  }
+
+  private moveToHistory(id: string, trade: ActiveTrade): void {
+    this.activeTrades.delete(id);
+    this.tradeHistory.unshift(trade);
+    
+    if (this.tradeHistory.length > this.maxHistorySize) {
+      this.tradeHistory.pop();
+    }
+    
+    this.broadcastTradeUpdate(trade);
+  }
+
+  private broadcastTradeUpdate(trade: ActiveTrade): void {
+    this.send('all', 'status', {
+      type: 'trade_update',
+      trade: {
+        id: trade.idea.id,
+        asset: trade.idea.asset,
+        direction: trade.idea.direction,
+        status: trade.status,
+        entryPrice: trade.entryPrice,
+        size: trade.size,
+        pnl: trade.pnl,
+      },
+    });
+  }
+
+  // Public getters for dashboard
+  getActiveTrades(): ActiveTrade[] {
+    return Array.from(this.activeTrades.values());
+  }
+
+  getTradeHistory(): ActiveTrade[] {
+    return this.tradeHistory;
+  }
+}

@@ -1,0 +1,271 @@
+/**
+ * Risk Agent
+ * Evaluates trade ideas for risk, sizes positions, sets stops
+ * Protects capital and enforces drawdown limits
+ */
+
+import { BaseAgent } from './base.js';
+import { TradeIdea, RiskAssessment, PortfolioState, AgentMessage } from '../lib/types.js';
+import { getHyperliquidClient } from '../lib/hyperliquid.js';
+
+interface RiskConfig {
+  maxDrawdownPercent: number;      // 20% - hard stop
+  maxPositionPercent: number;      // 10% - max single position
+  maxTotalExposure: number;        // 50% - max total exposure
+  minRiskRewardRatio: number;      // 2:1 minimum
+  defaultStopLossPercent: number;  // 3% default stop
+  defaultTakeProfitPercent: number;// 6% default TP (2:1)
+  maxConcurrentPositions: number;  // 5 max positions
+}
+
+export class RiskAgent extends BaseAgent {
+  private riskConfig: RiskConfig;
+  private portfolio: PortfolioState | null = null;
+  private highWaterMark: number = 0;
+  private startingCapital: number;
+  private tradingPaused: boolean = false;
+  private pauseReason: string = '';
+
+  constructor(startingCapital: number = 1000) {
+    super('risk', {
+      interval: 10000, // Check portfolio every 10 seconds
+    });
+    
+    this.startingCapital = startingCapital;
+    this.highWaterMark = startingCapital;
+    
+    this.riskConfig = {
+      maxDrawdownPercent: 20,
+      maxPositionPercent: 10,
+      maxTotalExposure: 50,
+      minRiskRewardRatio: 2,
+      defaultStopLossPercent: 3,
+      defaultTakeProfitPercent: 6,
+      maxConcurrentPositions: 5,
+    };
+  }
+
+  async init(): Promise<void> {
+    this.log('Initializing risk management');
+    
+    // Register handlers
+    this.on('risk_check', this.handleRiskCheck.bind(this));
+    
+    // Get initial portfolio state
+    await this.updatePortfolio();
+    
+    this.log(`Starting capital: $${this.startingCapital}`);
+    this.log(`Max drawdown: ${this.riskConfig.maxDrawdownPercent}%`);
+  }
+
+  async tick(): Promise<void> {
+    await this.updatePortfolio();
+    
+    if (!this.portfolio) return;
+    
+    // Update high water mark (only if we have equity)
+    if (this.portfolio.equity > 0 && this.portfolio.equity > this.highWaterMark) {
+      this.highWaterMark = this.portfolio.equity;
+      this.log(`New high water mark: $${this.highWaterMark.toFixed(2)}`);
+    }
+    
+    // Skip drawdown check if wallet is unfunded (equity is 0 or near starting capital)
+    if (this.portfolio.equity < 1) {
+      this.log('Wallet unfunded - waiting for deposit', 'warn');
+      return;
+    }
+    
+    // Calculate current drawdown
+    const drawdown = ((this.highWaterMark - this.portfolio.equity) / this.highWaterMark) * 100;
+    
+    // Check drawdown limit (only if we've actually traded)
+    if (drawdown >= this.riskConfig.maxDrawdownPercent && !this.tradingPaused && this.highWaterMark > this.startingCapital * 0.5) {
+      this.pauseTrading(`Max drawdown hit: ${drawdown.toFixed(1)}%`);
+      
+      // Emergency: close all positions
+      this.send('executor', 'execute', { 
+        action: 'close_all',
+        reason: 'Max drawdown reached',
+      });
+    }
+    
+    // Log status periodically
+    this.log(`Equity: $${this.portfolio.equity.toFixed(2)} | DD: ${drawdown.toFixed(1)}% | Positions: ${this.portfolio.positions.length}`);
+  }
+
+  private async updatePortfolio(): Promise<void> {
+    try {
+      const client = getHyperliquidClient();
+      const address = client.getAddress();
+      
+      if (!address) {
+        this.log('No wallet address configured', 'warn');
+        return;
+      }
+      
+      this.portfolio = await client.getPortfolio(address);
+    } catch (err) {
+      this.log(`Failed to fetch portfolio: ${err}`, 'warn');
+    }
+  }
+
+  private async handleRiskCheck(message: AgentMessage): Promise<void> {
+    const { idea } = message.payload as { idea: TradeIdea };
+    
+    const assessment = await this.assessTrade(idea);
+    
+    // Send decision back to strategist
+    this.send('strategist', 'risk_check', assessment);
+    
+    if (assessment.approved) {
+      this.log(`Approved: ${idea.direction} ${idea.asset} | Size: $${assessment.positionSize.toFixed(2)}`);
+    } else {
+      this.log(`Rejected: ${idea.asset} | ${assessment.reason}`, 'warn');
+    }
+  }
+
+  private async assessTrade(idea: TradeIdea): Promise<RiskAssessment> {
+    // Check if trading is paused
+    if (this.tradingPaused) {
+      return this.reject(idea.id, `Trading paused: ${this.pauseReason}`);
+    }
+    
+    // Ensure we have portfolio data
+    if (!this.portfolio) {
+      await this.updatePortfolio();
+      if (!this.portfolio) {
+        return this.reject(idea.id, 'Cannot fetch portfolio state');
+      }
+    }
+    
+    // Check max concurrent positions
+    if (this.portfolio.positions.length >= this.riskConfig.maxConcurrentPositions) {
+      return this.reject(idea.id, `Max positions reached (${this.riskConfig.maxConcurrentPositions})`);
+    }
+    
+    // Check if already in this asset
+    const existingPosition = this.portfolio.positions.find(p => p.asset === idea.asset);
+    if (existingPosition) {
+      return this.reject(idea.id, `Already have position in ${idea.asset}`);
+    }
+    
+    // Calculate current exposure
+    const currentExposure = this.portfolio.positions.reduce((sum, p) => 
+      sum + Math.abs(p.size * p.currentPrice), 0
+    );
+    const exposurePercent = (currentExposure / this.portfolio.equity) * 100;
+    
+    if (exposurePercent >= this.riskConfig.maxTotalExposure) {
+      return this.reject(idea.id, `Max exposure reached: ${exposurePercent.toFixed(1)}%`);
+    }
+    
+    // Calculate position size based on confidence and risk
+    const maxPositionValue = this.portfolio.equity * (this.riskConfig.maxPositionPercent / 100);
+    const confidenceMultiplier = idea.confidence / 100;
+    const positionValue = maxPositionValue * confidenceMultiplier;
+    
+    // Calculate stop loss
+    const stopLossPercent = idea.stopLoss 
+      ? Math.abs(((idea.entry || 0) - idea.stopLoss) / (idea.entry || 1)) * 100
+      : this.riskConfig.defaultStopLossPercent;
+    
+    // Calculate take profit for minimum R:R
+    const takeProfitPercent = stopLossPercent * this.riskConfig.minRiskRewardRatio;
+    
+    // Risk per trade check (max 2% of portfolio per trade loss)
+    const maxLossPercent = 2;
+    const potentialLoss = positionValue * (stopLossPercent / 100);
+    const maxAllowedLoss = this.portfolio.equity * (maxLossPercent / 100);
+    
+    let adjustedPositionValue = positionValue;
+    if (potentialLoss > maxAllowedLoss) {
+      // Scale down position to fit risk budget
+      adjustedPositionValue = maxAllowedLoss / (stopLossPercent / 100);
+    }
+    
+    // Minimum position size check
+    if (adjustedPositionValue < 10) {
+      return this.reject(idea.id, 'Position size too small after risk adjustment');
+    }
+    
+    // Calculate portfolio heat (total risk)
+    const portfolioHeat = this.calculatePortfolioHeat();
+    
+    return {
+      tradeId: idea.id,
+      approved: true,
+      positionSize: adjustedPositionValue,
+      adjustedStopLoss: idea.entry 
+        ? idea.entry * (1 - (stopLossPercent / 100) * (idea.direction === 'long' ? 1 : -1))
+        : undefined,
+      reason: 'Trade approved',
+      portfolioHeat,
+      maxPositionSize: maxPositionValue,
+    };
+  }
+
+  private reject(tradeId: string, reason: string): RiskAssessment {
+    return {
+      tradeId,
+      approved: false,
+      positionSize: 0,
+      reason,
+      portfolioHeat: this.calculatePortfolioHeat(),
+      maxPositionSize: 0,
+    };
+  }
+
+  private calculatePortfolioHeat(): number {
+    if (!this.portfolio || this.portfolio.positions.length === 0) return 0;
+    
+    // Sum up potential losses from all positions (assuming 3% stop on each)
+    const totalRisk = this.portfolio.positions.reduce((sum, p) => {
+      const positionValue = Math.abs(p.size * p.currentPrice);
+      return sum + positionValue * (this.riskConfig.defaultStopLossPercent / 100);
+    }, 0);
+    
+    return (totalRisk / this.portfolio.equity) * 100;
+  }
+
+  private pauseTrading(reason: string): void {
+    this.tradingPaused = true;
+    this.pauseReason = reason;
+    this.log(`⚠️ TRADING PAUSED: ${reason}`, 'error');
+    
+    // Broadcast pause to all agents
+    this.send('all', 'status', {
+      type: 'trading_paused',
+      reason,
+    });
+  }
+
+  resumeTrading(): void {
+    this.tradingPaused = false;
+    this.pauseReason = '';
+    this.log('Trading resumed');
+    
+    this.send('all', 'status', {
+      type: 'trading_resumed',
+    });
+  }
+
+  // Public getters for dashboard
+  getStatus(): {
+    equity: number;
+    drawdown: number;
+    portfolioHeat: number;
+    paused: boolean;
+    pauseReason: string;
+  } {
+    const equity = this.portfolio?.equity || this.startingCapital;
+    const drawdown = ((this.highWaterMark - equity) / this.highWaterMark) * 100;
+    
+    return {
+      equity,
+      drawdown,
+      portfolioHeat: this.calculatePortfolioHeat(),
+      paused: this.tradingPaused,
+      pauseReason: this.pauseReason,
+    };
+  }
+}
