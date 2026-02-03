@@ -1,188 +1,196 @@
 # The Desk 🏦
 
-> Autonomous AI crypto trading desk powered by multi-agent collaboration
-
-An AI agent swarm that monitors markets, generates trade ideas, and executes on Hyperliquid — fully autonomous.
+> AI Crypto Trading Desk - Autonomous agent team for Hyperliquid trading
 
 ## Overview
 
-The Desk is a team of specialized AI agents working together to trade crypto:
-
-| Agent | Role | What It Does |
-|-------|------|--------------|
-| 🛡️ **Sentinel** | News & Sentiment | Monitors CT, news feeds, social sentiment |
-| 📊 **Quant** | Market Analysis | Analyzes price action, funding, OI, technicals |
-| 🔭 **Scout** | On-Chain Intel | Tracks whale moves, exchange flows, liquidity |
-| 🧠 **Strategist** | Trade Synthesis | Combines signals → trade ideas with confidence |
-| ⚖️ **Risk** | Risk Management | Position sizing, drawdown limits, correlation |
-| ⚡ **Executor** | Trade Execution | Places orders, manages SL/TP on Hyperliquid |
+The Desk is an autonomous AI trading system that uses a team of specialized agents to analyze markets, generate trade ideas, manage risk, and execute orders on [Hyperliquid](https://hyperliquid.xyz).
 
 ## Architecture
 
 ```
-┌─────────────┐  ┌─────────────┐  ┌─────────────┐
-│  Sentinel   │  │    Quant    │  │    Scout    │
-│  (News/CT)  │  │  (Markets)  │  │ (On-Chain)  │
-└──────┬──────┘  └──────┬──────┘  └──────┬──────┘
-       │                │                │
-       └────────────────┼────────────────┘
-                        ▼
-               ┌─────────────────┐
-               │   Strategist    │
-               │ (Signal Fusion) │
-               └────────┬────────┘
-                        ▼
-               ┌─────────────────┐
-               │      Risk       │
-               │  (Sizing/DD)    │
-               └────────┬────────┘
-                        ▼
-               ┌─────────────────┐
-               │    Executor     │
-               │  (Hyperliquid)  │
-               └─────────────────┘
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│  Sentinel   │     │    Quant    │     │    Scout    │
+│ (News/CT)   │     │ (Technicals)│     │ (On-chain)  │
+└──────┬──────┘     └──────┬──────┘     └──────┬──────┘
+       │                   │                   │
+       └───────────────────┼───────────────────┘
+                           ▼
+                  ┌─────────────────┐
+                  │   Strategist    │
+                  │ (Signal Fusion) │
+                  └────────┬────────┘
+                           ▼
+                  ┌─────────────────┐
+                  │      Risk       │
+                  │ (Position Size) │
+                  └────────┬────────┘
+                           ▼
+                  ┌─────────────────┐
+                  │    Executor     │
+                  │ (Hyperliquid)   │
+                  └─────────────────┘
 ```
 
-## Parameters
+## Agent Roles
 
-| Parameter | Value |
-|-----------|-------|
-| Platform | Hyperliquid (testnet/mainnet) |
-| Starting Capital | $500 USDC (configurable) |
-| Max Drawdown | 20% hard stop |
-| Position Size | 3% per trade (Kelly-adjusted) |
-| Autonomy | Full — agents decide & execute |
+| Agent | Role | Responsibility |
+|-------|------|----------------|
+| **Sentinel** | News & Sentiment | Monitors crypto twitter, news, announcements |
+| **Quant** | Market Analysis | Price action, technicals, funding rates |
+| **Scout** | On-chain Intel | Whale moves, liquidity changes, mempool |
+| **Strategist** | Signal Synthesis | Combines inputs → trade ideas with confidence |
+| **Risk** | Position Sizing | Max drawdown, stop-losses, portfolio heat |
+| **Executor** | Trade Execution | Hyperliquid API, order management |
 
-## Quick Start
+## Spec
 
-```bash
-# Clone
-git clone https://github.com/bloxi-bot/trading-desk.git
-cd trading-desk
-
-# Install
-npm install
-cd dashboard && npm install && cd ..
-
-# Configure
-cp .env.example .env
-# Edit .env with your Hyperliquid private key
-
-# Run
-./start.sh
-```
-
-**Dashboard:** http://localhost:3000  
-**API:** http://localhost:3001
+- **Max Drawdown:** 20%
+- **Platform:** Hyperliquid (testnet → mainnet)
+- **Style:** Active trading with entries, exits, stop-losses
+- **Autonomy:** Full auto — agents decide & execute
 
 ## Project Structure
 
 ```
-trading-desk/
-├── agents/               # Agent implementations
-│   ├── base.ts           # Base class + message bus
-│   ├── sentinel.ts       # News/sentiment monitoring
-│   ├── quant.ts          # Market data analysis
-│   ├── scout.ts          # On-chain intelligence
-│   ├── strategist.ts     # Trade idea generation
-│   ├── risk.ts           # Risk management
-│   ├── executor.ts       # Order execution
-│   └── index.ts          # Entry point
-├── lib/                  # Shared libraries
-│   ├── hyperliquid.ts    # Hyperliquid API client
-│   ├── types.ts          # TypeScript types
-│   └── data-feeds.ts     # External data sources
-├── dashboard/            # Next.js dashboard
-│   ├── app/              # App router pages
-│   ├── components/       # React components
-│   └── lib/              # Dashboard utilities
-├── scripts/              # Utility scripts
-├── config/               # Configuration files
-├── data/                 # Local data storage
-├── logs/                 # Agent logs
-├── start.sh              # Start all services
-├── stop.sh               # Stop all services
+the-desk/
+├── agents/
+│   ├── base.ts          # Base agent class + MessageBus
+│   ├── sentinel.ts      # News/sentiment monitoring
+│   ├── quant.ts         # Market analysis
+│   ├── scout.ts         # On-chain intelligence
+│   ├── strategist.ts    # Signal synthesis
+│   ├── risk.ts          # Position sizing
+│   ├── executor.ts      # Trade execution
+│   └── index.ts         # Main orchestrator
+├── lib/
+│   ├── types.ts         # Core type definitions
+│   ├── hyperliquid.ts   # Hyperliquid API client
+│   └── server.ts        # WebSocket API server
+├── dashboard/           # Next.js trading UI
+│   ├── app/
+│   │   ├── page.tsx
+│   │   ├── layout.tsx
+│   │   └── components/
+│   └── ...
+├── scripts/
+│   ├── test-api.ts      # API testing
+│   ├── test-trade.ts    # Trade testing
+│   ├── check-balance.ts # Balance checking
+│   └── check-assets.ts  # Asset listing
+├── start.sh             # Start agents + dashboard
+├── stop.sh              # Stop everything
+├── .env.example         # Environment template
 └── package.json
 ```
 
-## Configuration
+## Setup
 
-### Environment Variables
+### 1. Install Dependencies
 
 ```bash
-# Hyperliquid
-HYPERLIQUID_PRIVATE_KEY=0x...    # Wallet private key
-HYPERLIQUID_TESTNET=true         # true for testnet
-
-# Risk Parameters
-MAX_DRAWDOWN_PERCENT=20          # Hard stop loss %
-STARTING_CAPITAL=500             # Initial capital
-
-# Optional Data Sources
-COINGECKO_API_KEY=               # For enhanced market data
-TWITTER_BEARER_TOKEN=            # For CT monitoring
+npm install
+cd dashboard && npm install && cd ..
 ```
 
-### Risk Parameters
+### 2. Configure Environment
 
-Edit in `.env` or `lib/types.ts`:
-
-- `MAX_DRAWDOWN_PERCENT`: Kill switch if portfolio drops X%
-- `STARTING_CAPITAL`: Initial paper/real capital
-- Position sizing: Currently 3% base, Kelly-adjusted
-
-## How It Works
-
-1. **Data Collection**: Sentinel, Quant, and Scout continuously gather signals
-2. **Signal Synthesis**: Strategist combines signals into trade ideas with confidence scores
-3. **Risk Check**: Risk agent approves/rejects based on position limits, correlation, drawdown
-4. **Execution**: Executor places orders on Hyperliquid with SL/TP
-5. **Monitoring**: All agents monitor positions and can trigger closes
-
-### Message Bus
-
-Agents communicate via an internal message bus:
-
-```typescript
-// Agent sends signal
-this.send('strategist', 'signal', { type: 'sentiment', asset: 'SOL', bullish: true });
-
-// Strategist broadcasts trade idea
-this.broadcast('trade_idea', { asset: 'SOL', direction: 'long', confidence: 70 });
+```bash
+cp .env.example .env
 ```
+
+Edit `.env` with your credentials:
+
+```env
+HYPERLIQUID_PRIVATE_KEY=your_wallet_private_key
+HYPERLIQUID_WALLET_ADDRESS=your_wallet_address
+HYPERLIQUID_TESTNET=true
+```
+
+### 3. Run
+
+```bash
+# Start everything (agents + dashboard)
+./start.sh
+
+# Stop everything
+./stop.sh
+```
+
+### 4. Access Dashboard
+
+Open http://localhost:3000
 
 ## Development
 
+### Running Agents Only
+
 ```bash
-# Run agents only
-npm run agents
-
-# Run dashboard only
-cd dashboard && npm run dev
-
-# Run both
-./start.sh
-
-# View logs
-tail -f logs/agents.log
-tail -f logs/dashboard.log
+npx tsx watch agents/index.ts
 ```
 
-## Status
+### Running Dashboard Only
 
-- [x] Agent framework with message bus
-- [x] Hyperliquid client with EIP-712 signing
-- [x] All 6 agents implemented
-- [x] Dashboard skeleton
-- [x] Paper trading on testnet
-- [ ] Historical backtesting
-- [ ] Performance analytics
-- [ ] Mainnet deployment
+```bash
+cd dashboard && npm run dev
+```
 
-## Disclaimer
+### Testing Scripts
 
-⚠️ **This is experimental software.** Use at your own risk. Not financial advice. Always paper trade first.
+```bash
+# Check balance
+npx tsx scripts/check-balance.ts
+
+# Test API connection
+npx tsx scripts/test-api.ts
+
+# List available assets
+npx tsx scripts/check-assets.ts
+```
+
+## API Server
+
+The agents expose a WebSocket API on port 8080:
+
+```typescript
+// Connect
+const ws = new WebSocket('ws://localhost:8080');
+
+// Request status
+ws.send(JSON.stringify({ type: 'getStatus' }));
+
+// Request signals
+ws.send(JSON.stringify({ type: 'getSignals' }));
+```
+
+## Trading Parameters (Configurable)
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `MIN_CONFIDENCE` | 0.30 | Minimum confidence for trade execution |
+| `MAX_POSITION_SIZE` | 0.10 | Max 10% of portfolio per position |
+| `MAX_DRAWDOWN` | 0.20 | 20% max drawdown hard stop |
+| `SIGNAL_THRESHOLD` | 10 | Minimum signal strength |
+
+## Testnet Notes
+
+- Hyperliquid testnet has no market makers
+- Orders place successfully but may not fill
+- Use GTC (Good-Til-Canceled) limit orders
+- Slippage set to 0.05% for oracle bounds
+
+## Security
+
+⚠️ **Never commit your `.env` file or expose private keys!**
+
+- Private keys are stored locally only
+- Testnet recommended for initial testing
+- Start with small amounts on mainnet
 
 ## License
 
-MIT
+Private - All rights reserved
+
+---
+
+Built by Neo 🦞 for bokiko
