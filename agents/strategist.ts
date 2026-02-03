@@ -29,6 +29,16 @@ interface OnChainSignal {
   description: string;
 }
 
+interface FundingSignal {
+  type: 'funding_arbitrage';
+  asset: string;
+  direction: 'long' | 'short';
+  fundingRate: number;
+  annualizedYield: number;
+  confidence: number;
+  reason: string;
+}
+
 interface SignalBuffer {
   market: Map<string, MarketSignal>;
   sentiment: Map<string, SentimentSignal>;
@@ -113,6 +123,38 @@ export class StrategistAgent extends BaseAgent {
       case 'onchain':
         this.updateOnChainSignal(payload.signal as OnChainSignal);
         break;
+        
+      case 'funding_arbitrage':
+        this.handleFundingSignal(payload as FundingSignal);
+        break;
+    }
+  }
+
+  /**
+   * FUNDING RATE ARBITRAGE
+   * High-priority signal when funding is extreme
+   * Immediately generates trade idea if confidence is high enough
+   */
+  private handleFundingSignal(signal: FundingSignal): void {
+    this.log(`💰 Funding signal: ${signal.asset} ${signal.direction} @ ${signal.confidence.toFixed(0)}% conf`);
+    
+    if (signal.confidence >= this.minConfidence) {
+      const idea: TradeIdea = {
+        id: randomUUID(),
+        timestamp: new Date(),
+        source: 'strategist:funding_arb',
+        asset: signal.asset,
+        direction: signal.direction,
+        confidence: signal.confidence,
+        reasoning: `FUNDING ARB: ${signal.reason} | Est. APY: ${signal.annualizedYield.toFixed(1)}%`,
+        timeframe: '8h', // Hold for at least one funding payment
+      };
+      
+      this.log(`🚀 Funding trade idea: ${idea.direction.toUpperCase()} ${idea.asset} @ ${idea.confidence.toFixed(0)}%`);
+      
+      // Store and send to Risk
+      this.pendingIdeas.set(idea.id, idea);
+      this.send('risk', 'risk_check', { idea });
     }
   }
 

@@ -109,13 +109,38 @@ export class QuantAgent extends BaseAgent {
     }
     
     // Factor 2: Funding rate (if available)
+    // FUNDING RATE STRATEGY: Key signal for perp trading
+    // Extreme funding = crowded trade = fade it
     if (latest.fundingRate !== undefined) {
-      if (latest.fundingRate > 0.01) {
-        score -= 10; // High funding = crowded long
-        factors.push(`High funding rate: ${(latest.fundingRate * 100).toFixed(3)}%`);
-      } else if (latest.fundingRate < -0.01) {
-        score += 10; // Negative funding = crowded short
-        factors.push(`Negative funding: ${(latest.fundingRate * 100).toFixed(3)}%`);
+      const fundingPct = latest.fundingRate * 100;
+      
+      // Extreme positive funding (>0.03%) = too many longs, SHORT signal
+      if (latest.fundingRate > 0.0003) {
+        score -= 20; // Strong bearish signal
+        factors.push(`🔴 FUNDING SHORT: ${fundingPct.toFixed(4)}% (longs paying shorts)`);
+        
+        // If funding is VERY extreme, send dedicated funding signal
+        if (latest.fundingRate > 0.0005) {
+          this.sendFundingSignal(asset, 'short', latest.fundingRate);
+        }
+      } 
+      // Extreme negative funding (<-0.03%) = too many shorts, LONG signal
+      else if (latest.fundingRate < -0.0003) {
+        score += 20; // Strong bullish signal
+        factors.push(`🟢 FUNDING LONG: ${fundingPct.toFixed(4)}% (shorts paying longs)`);
+        
+        // If funding is VERY extreme, send dedicated funding signal
+        if (latest.fundingRate < -0.0005) {
+          this.sendFundingSignal(asset, 'long', latest.fundingRate);
+        }
+      }
+      // Moderate funding - smaller weight
+      else if (latest.fundingRate > 0.0001) {
+        score -= 5;
+        factors.push(`Positive funding: ${fundingPct.toFixed(4)}%`);
+      } else if (latest.fundingRate < -0.0001) {
+        score += 5;
+        factors.push(`Negative funding: ${fundingPct.toFixed(4)}%`);
       }
     }
     
@@ -156,6 +181,30 @@ export class QuantAgent extends BaseAgent {
   private calculateAverageVolume(history: MarketData[]): number {
     if (history.length === 0) return 0;
     return history.reduce((sum, d) => sum + d.volume24h, 0) / history.length;
+  }
+
+  /**
+   * FUNDING RATE ARBITRAGE SIGNAL
+   * When funding is extreme (>0.05%), send a high-confidence trade signal
+   * Direction is OPPOSITE to the crowd:
+   * - High positive funding → SHORT (longs pay us)
+   * - High negative funding → LONG (shorts pay us)
+   */
+  private sendFundingSignal(asset: string, direction: 'long' | 'short', fundingRate: number): void {
+    const annualizedYield = Math.abs(fundingRate) * 3 * 365 * 100; // 3 payments/day
+    
+    this.log(`💰 FUNDING ARB: ${asset} ${direction.toUpperCase()} | Rate: ${(fundingRate * 100).toFixed(4)}% | APY: ${annualizedYield.toFixed(1)}%`);
+    
+    // Send high-priority funding signal to strategist
+    this.send('strategist', 'signal', {
+      type: 'funding_arbitrage',
+      asset,
+      direction,
+      fundingRate,
+      annualizedYield,
+      confidence: Math.min(90, 60 + Math.abs(fundingRate) * 10000), // Higher funding = higher confidence
+      reason: `Extreme funding rate: ${direction === 'short' ? 'longs paying' : 'shorts paying'} ${(Math.abs(fundingRate) * 100).toFixed(4)}% per 8h`,
+    });
   }
 
   private async handleSignalRequest(message: AgentMessage): Promise<void> {
