@@ -45,8 +45,8 @@ export class StrategistAgent extends BaseAgent {
   };
   
   private pendingIdeas: Map<string, TradeIdea> = new Map();
-  private readonly signalTTL = 15 * 60 * 1000; // 15 min signal validity
-  private readonly minConfidence = 30; // Lowered for testing (was 60)
+  private readonly signalTTL = 5 * 60 * 1000; // 5 min signal validity (tighter for volatile markets)
+  private readonly minConfidence = 55; // Require >50% confidence for trade execution
 
   constructor() {
     super('strategist', {
@@ -226,7 +226,7 @@ export class StrategistAgent extends BaseAgent {
     const netScore = bullScore - bearScore;
     const totalSignal = bullScore + bearScore;
     
-    if (totalSignal < 10) return null; // Lowered for testing (was 30)
+    if (totalSignal < 25) return null; // Require meaningful signal strength
     
     const confidence = Math.min(Math.abs(netScore), 100);
     if (confidence < this.minConfidence) return null;

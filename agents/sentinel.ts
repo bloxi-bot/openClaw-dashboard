@@ -22,15 +22,26 @@ interface NewsSource {
 }
 
 export class SentinelAgent extends BaseAgent {
-  private watchlist: string[] = ['BTC', 'ETH', 'SOL'];
+  private watchlist: string[];
   private newsCache: NewsItem[] = [];
   private sources: NewsSource[] = [];
   private readonly maxCacheSize = 500;
+
+  private static readonly DEFAULT_WATCHLIST = ['BTC', 'ETH', 'SOL'];
+
+  static parseWatchlist(): string[] {
+    const envWatchlist = process.env.WATCHLIST;
+    if (envWatchlist) {
+      return envWatchlist.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+    }
+    return SentinelAgent.DEFAULT_WATCHLIST;
+  }
 
   constructor() {
     super('sentinel', {
       interval: 300000, // Check every 5 minutes
     });
+    this.watchlist = SentinelAgent.parseWatchlist();
   }
 
   async init(): Promise<void> {

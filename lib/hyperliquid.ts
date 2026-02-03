@@ -20,6 +20,62 @@ export class HyperliquidClient {
   private initialized: boolean = false;
   private assetCache: Map<string, { price: number; szDecimals: number }> = new Map();
 
+  // Circuit breaker state
+  private consecutiveFailures: number = 0;
+  private circuitOpen: boolean = false;
+  private circuitOpenedAt: number = 0;
+  private readonly maxFailures = 5;
+  private readonly circuitResetMs = 60000; // 1 minute cooldown
+
+  /**
+   * Retry wrapper with exponential backoff
+   */
+  private async withRetry<T>(
+    operation: () => Promise<T>,
+    maxRetries = 3,
+    baseDelayMs = 1000
+  ): Promise<T> {
+    // Check circuit breaker
+    if (this.circuitOpen) {
+      if (Date.now() - this.circuitOpenedAt > this.circuitResetMs) {
+        this.circuitOpen = false;
+        this.consecutiveFailures = 0;
+        console.log('[Hyperliquid] Circuit breaker reset, resuming operations');
+      } else {
+        throw new Error('Circuit breaker open - API temporarily unavailable');
+      }
+    }
+
+    let lastError: Error | null = null;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const result = await operation();
+        this.consecutiveFailures = 0; // Reset on success
+        return result;
+      } catch (err) {
+        lastError = err as Error;
+        this.consecutiveFailures++;
+
+        // Open circuit breaker if too many failures
+        if (this.consecutiveFailures >= this.maxFailures) {
+          this.circuitOpen = true;
+          this.circuitOpenedAt = Date.now();
+          console.error(`[Hyperliquid] Circuit breaker OPEN after ${this.consecutiveFailures} failures`);
+          throw new Error('Circuit breaker opened - too many consecutive failures');
+        }
+
+        if (attempt < maxRetries) {
+          const delay = baseDelayMs * Math.pow(2, attempt);
+          console.warn(`[Hyperliquid] Retry ${attempt + 1}/${maxRetries} after ${delay}ms: ${lastError.message}`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
+      }
+    }
+
+    throw lastError;
+  }
+
   /**
    * Round size to valid decimals for the asset
    */
@@ -76,13 +132,15 @@ export class HyperliquidClient {
 
   async getMarketData(asset: string): Promise<MarketData> {
     await this.ensureInitialized();
-    
+
     if (!this.sdk) {
       throw new Error('SDK not initialized');
     }
-    
+
     try {
-      const metaAndCtxs = await this.sdk.info.perpetuals.getMetaAndAssetCtxs();
+      const metaAndCtxs = await this.withRetry(() =>
+        this.sdk!.info.perpetuals.getMetaAndAssetCtxs()
+      );
       
       // Normalize asset name - testnet uses "BTC-PERP" format
       const searchName = asset.includes('-PERP') ? asset : `${asset}-PERP`;
@@ -145,12 +203,14 @@ export class HyperliquidClient {
 
   async getPortfolio(address: string): Promise<PortfolioState> {
     await this.ensureInitialized();
-    
+
     if (!this.sdk) {
       throw new Error('SDK not initialized');
     }
-    
-    const state = await this.sdk.info.perpetuals.getClearinghouseState(address);
+
+    const state = await this.withRetry(() =>
+      this.sdk!.info.perpetuals.getClearinghouseState(address)
+    );
     
     const equity = parseFloat(state.marginSummary?.accountValue || '0');
     const marginUsed = parseFloat(state.marginSummary?.totalMarginUsed || '0');
@@ -224,14 +284,16 @@ export class HyperliquidClient {
     const roundedSize = this.roundSize(params.asset, params.size);
     const roundedPrice = this.roundPrice(slippagePrice);
     
-    const result = await this.sdk.exchange.placeOrder({
-      coin,
-      is_buy: params.isBuy,
-      sz: roundedSize,
-      limit_px: roundedPrice,
-      order_type: { limit: { tif: 'Ioc' } },
-      reduce_only: params.reduceOnly || false,
-    });
+    const result = await this.withRetry(() =>
+      this.sdk!.exchange.placeOrder({
+        coin,
+        is_buy: params.isBuy,
+        sz: roundedSize,
+        limit_px: roundedPrice,
+        order_type: { limit: { tif: 'Ioc' } },
+        reduce_only: params.reduceOnly || false,
+      })
+    );
 
     return this.parseOrderResponse(result);
   }
@@ -260,14 +322,16 @@ export class HyperliquidClient {
     const roundedSize = this.roundSize(params.asset, params.size);
     const roundedPrice = this.roundPrice(params.price);
     
-    const result = await this.sdk.exchange.placeOrder({
-      coin,
-      is_buy: params.isBuy,
-      sz: roundedSize,
-      limit_px: roundedPrice,
-      order_type: { limit: { tif: params.postOnly ? 'Alo' : 'Gtc' } },
-      reduce_only: params.reduceOnly || false,
-    });
+    const result = await this.withRetry(() =>
+      this.sdk!.exchange.placeOrder({
+        coin,
+        is_buy: params.isBuy,
+        sz: roundedSize,
+        limit_px: roundedPrice,
+        order_type: { limit: { tif: params.postOnly ? 'Alo' : 'Gtc' } },
+        reduce_only: params.reduceOnly || false,
+      })
+    );
 
     return this.parseOrderResponse(result);
   }
