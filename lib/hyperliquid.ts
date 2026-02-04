@@ -10,12 +10,14 @@ import { PortfolioState, Position, MarketData } from './types.js';
 export interface HyperliquidConfig {
   privateKey?: string;
   testnet?: boolean;
+  vaultAddress?: string; // Main wallet address when using API wallet
 }
 
 export class HyperliquidClient {
   private sdk: Hyperliquid | null = null;
   private wallet: ethers.Wallet | null = null;
   private address: string = '';
+  private vaultAddress: string = ''; // Main wallet when using API wallet
   private isTestnet: boolean;
   private initialized: boolean = false;
   private assetCache: Map<string, { price: number; szDecimals: number }> = new Map();
@@ -98,11 +100,15 @@ export class HyperliquidClient {
 
   constructor(config: HyperliquidConfig = {}) {
     this.isTestnet = config.testnet ?? true;
-    
+
     if (config.privateKey) {
       this.wallet = new ethers.Wallet(config.privateKey);
       this.address = this.wallet.address;
-      
+
+      // Vault address is the main wallet when using API wallet
+      // Falls back to signing wallet address if not specified
+      this.vaultAddress = config.vaultAddress || this.address;
+
       this.sdk = new Hyperliquid({
         privateKey: config.privateKey,
         testnet: this.isTestnet,
@@ -139,6 +145,10 @@ export class HyperliquidClient {
 
   getAddress(): string {
     return this.address;
+  }
+
+  getVaultAddress(): string {
+    return this.vaultAddress;
   }
 
   canSign(): boolean {
@@ -299,15 +309,22 @@ export class HyperliquidClient {
     const roundedSize = this.roundSize(params.asset, params.size);
     const roundedPrice = this.roundPrice(slippagePrice);
     
+    const orderParams: any = {
+      coin,
+      is_buy: params.isBuy,
+      sz: roundedSize,
+      limit_px: roundedPrice,
+      order_type: { limit: { tif: 'Ioc' } },
+      reduce_only: params.reduceOnly || false,
+    };
+
+    // Add vault address if trading on behalf of main wallet
+    if (this.vaultAddress && this.vaultAddress !== this.address) {
+      orderParams.vaultAddress = this.vaultAddress;
+    }
+
     const result = await this.withRetry(() =>
-      this.sdk!.exchange.placeOrder({
-        coin,
-        is_buy: params.isBuy,
-        sz: roundedSize,
-        limit_px: roundedPrice,
-        order_type: { limit: { tif: 'Ioc' } },
-        reduce_only: params.reduceOnly || false,
-      })
+      this.sdk!.exchange.placeOrder(orderParams)
     );
 
     return this.parseOrderResponse(result);
@@ -337,15 +354,22 @@ export class HyperliquidClient {
     const roundedSize = this.roundSize(params.asset, params.size);
     const roundedPrice = this.roundPrice(params.price);
     
+    const orderParams: any = {
+      coin,
+      is_buy: params.isBuy,
+      sz: roundedSize,
+      limit_px: roundedPrice,
+      order_type: { limit: { tif: params.postOnly ? 'Alo' : 'Gtc' } },
+      reduce_only: params.reduceOnly || false,
+    };
+
+    // Add vault address if trading on behalf of main wallet
+    if (this.vaultAddress && this.vaultAddress !== this.address) {
+      orderParams.vaultAddress = this.vaultAddress;
+    }
+
     const result = await this.withRetry(() =>
-      this.sdk!.exchange.placeOrder({
-        coin,
-        is_buy: params.isBuy,
-        sz: roundedSize,
-        limit_px: roundedPrice,
-        order_type: { limit: { tif: params.postOnly ? 'Alo' : 'Gtc' } },
-        reduce_only: params.reduceOnly || false,
-      })
+      this.sdk!.exchange.placeOrder(orderParams)
     );
 
     return this.parseOrderResponse(result);
@@ -373,8 +397,8 @@ export class HyperliquidClient {
       throw new Error('Wallet required for trading');
     }
 
-    // Get all open orders
-    const openOrders = await this.sdk.info.getUserOpenOrders(this.address);
+    // Get all open orders (use vault address to query main wallet's orders)
+    const openOrders = await this.sdk.info.getUserOpenOrders(this.vaultAddress || this.address);
     
     // Filter by asset if specified
     const ordersToCancel = asset 

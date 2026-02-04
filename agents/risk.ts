@@ -96,13 +96,14 @@ export class RiskAgent extends BaseAgent {
   private async updatePortfolio(): Promise<void> {
     try {
       const client = getHyperliquidClient();
-      const address = client.getAddress();
-      
+      // Use vault address (main wallet) when using API wallet
+      const address = client.getVaultAddress() || client.getAddress();
+
       if (!address) {
         this.log('No wallet address configured', 'warn');
         return;
       }
-      
+
       this.portfolio = await client.getPortfolio(address);
     } catch (err) {
       this.log(`Failed to fetch portfolio: ${err}`, 'warn');

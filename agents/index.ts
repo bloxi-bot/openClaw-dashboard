@@ -19,6 +19,7 @@ config();
 export interface DeskConfig {
   privateKey?: string;
   testnet?: boolean;
+  vaultAddress?: string; // Main wallet address when using API wallet
   startingCapital?: number;
 }
 
@@ -33,8 +34,9 @@ export class TheDesk {
     // Initialize Hyperliquid client
     const privateKey = deskConfig?.privateKey || process.env.HYPERLIQUID_PRIVATE_KEY;
     const testnet = deskConfig?.testnet ?? (process.env.HYPERLIQUID_TESTNET === 'true');
-    
-    getHyperliquidClient({ privateKey, testnet });
+    const vaultAddress = deskConfig?.vaultAddress || process.env.HYPERLIQUID_VAULT_ADDRESS;
+
+    getHyperliquidClient({ privateKey, testnet, vaultAddress });
     
     // Create agents
     const startingCapital = deskConfig?.startingCapital || 

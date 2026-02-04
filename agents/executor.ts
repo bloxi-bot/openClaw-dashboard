@@ -249,7 +249,7 @@ export class ExecutorAgent extends BaseAgent {
       trade.pnl = pnl;
       
       // Check if position was closed (by SL or TP)
-      const address = this.client.getAddress();
+      const address = this.client.getVaultAddress() || this.client.getAddress();
       if (address) {
         const portfolio = await this.client.getPortfolio(address);
         const hasPosition = portfolio.positions.some(p => p.asset === trade.idea.asset);
@@ -285,9 +285,9 @@ export class ExecutorAgent extends BaseAgent {
     
     try {
       await this.client.cancelAllOrders();
-      
-      // Close each position
-      const address = this.client.getAddress();
+
+      // Close each position (use vault address for main wallet when using API wallet)
+      const address = this.client.getVaultAddress() || this.client.getAddress();
       const portfolio = await this.client.getPortfolio(address);
       
       for (const position of portfolio.positions) {
