@@ -53,8 +53,19 @@ interface DeskStatus {
   pauseReason?: string;
 }
 
-const WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:3001';
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+// Use same host as the page for remote access support
+const getWsUrl = () => {
+  if (typeof window === 'undefined') return 'ws://localhost:3001';
+  if (process.env.NEXT_PUBLIC_WS_URL) return process.env.NEXT_PUBLIC_WS_URL;
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.hostname}:3001`;
+};
+
+const getApiUrl = () => {
+  if (typeof window === 'undefined') return 'http://localhost:3001';
+  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
+  return `${window.location.protocol}//${window.location.hostname}:3001`;
+};
 
 export function useDesk() {
   const [status, setStatus] = useState<DeskStatus | null>(null);
@@ -67,7 +78,7 @@ export function useDesk() {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
 
     try {
-      const ws = new WebSocket(WS_URL);
+      const ws = new WebSocket(getWsUrl());
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -132,7 +143,7 @@ export function useDesk() {
     if (connected) return; // Skip if WS is connected
     
     try {
-      const res = await fetch(`${API_URL}/status`);
+      const res = await fetch(`${getApiUrl()}/status`);
       if (!res.ok) throw new Error('Failed to fetch');
       const data = await res.json();
       setStatus(data);
