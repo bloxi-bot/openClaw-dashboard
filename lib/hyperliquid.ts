@@ -119,6 +119,21 @@ export class HyperliquidClient {
     // Load meta to populate symbol conversion
     await this.sdk.info.perpetuals.getMeta();
     
+    // Setup leverage for main trading assets (required before placing orders)
+    // Hyperliquid requires explicit leverage config before trading
+    const tradingAssets = ['BTC-PERP', 'ETH-PERP', 'SOL-PERP'];
+    for (const asset of tradingAssets) {
+      try {
+        // Set to max leverage (cross mode) - this enables trading on the asset
+        // Using high leverage doesn't increase risk since Risk agent controls position size
+        await this.sdk.exchange.updateLeverage(asset, 'cross', 20);
+        console.log(`[Hyperliquid] Leverage set for ${asset}`);
+      } catch (err) {
+        // Ignore errors - leverage might already be set or asset not available
+        console.log(`[Hyperliquid] Leverage setup skipped for ${asset}: ${(err as Error).message}`);
+      }
+    }
+    
     this.initialized = true;
   }
 
