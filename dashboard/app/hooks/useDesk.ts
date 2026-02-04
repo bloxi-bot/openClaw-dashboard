@@ -50,6 +50,7 @@ interface DeskStatus {
     lastTick?: string;
   }>;
   paused: boolean;
+  network?: "testnet" | "mainnet";
   pauseReason?: string;
 }
 

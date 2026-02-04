@@ -70,8 +70,8 @@ export default function Dashboard() {
               </span>
             )}
             
-            <span className="text-gray-500 text-sm px-2 py-1 bg-gray-800 rounded">
-              Testnet
+            <span className={"text-sm px-2 py-1 rounded " + (displayStatus.network === 'mainnet' ? 'bg-green-500/20 text-green-400' : 'bg-gray-800 text-gray-500')}>
+              {displayStatus.network === "mainnet" ? "MAINNET" : "Testnet"}
             </span>
           </div>
         </div>
@@ -111,7 +111,7 @@ export default function Dashboard() {
 
       {/* Footer */}
       <footer className="border-t border-gray-800 px-6 py-3 text-center text-xs text-gray-600">
-        The Desk v0.1.0 • Hyperliquid Testnet • Not Financial Advice
+        The Desk v0.1.0 • Hyperliquid {displayStatus.network === "mainnet" ? "Mainnet" : "Testnet"} • Not Financial Advice
       </footer>
     </div>
   );

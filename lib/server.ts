@@ -9,6 +9,7 @@ import { TheDesk } from '../agents/index.js';
 import { RiskAgent } from '../agents/risk.js';
 import { ExecutorAgent } from '../agents/executor.js';
 import { ScoutAgent } from '../agents/scout.js';
+import { getHyperliquidClient } from './hyperliquid.js';
 
 interface WSClient {
   ws: WebSocket;
@@ -223,6 +224,7 @@ export class DeskServer {
 
     return {
       running: deskStatus.running,
+      network: getHyperliquidClient().isTestnetMode() ? "testnet" : "mainnet",
       agents: deskStatus.agents,
       portfolio: {
         equity: riskStatus?.equity || 1000,

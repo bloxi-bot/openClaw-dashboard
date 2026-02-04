@@ -151,6 +151,10 @@ export class HyperliquidClient {
     return this.vaultAddress;
   }
 
+  isTestnetMode(): boolean {
+    return this.isTestnet;
+  }
+
   canSign(): boolean {
     return this.wallet !== null;
   }
