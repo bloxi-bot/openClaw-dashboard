@@ -79,7 +79,7 @@ export default function Dashboard() {
 
       {/* Main Content */}
       <main className="p-6">
-        {error && !connected && (
+        {error && !connected && !status && (
           <div className="mb-6 p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-lg text-yellow-400 flex items-center gap-3">
             <span>⚠️</span>
             <span>{error}</span>
