@@ -9,57 +9,111 @@ interface PortfolioProps {
     drawdown: number;
     drawdownPercent: number;
   };
+  tradeCount?: number;
+  winRate?: { wins: number; total: number };
+  isTestnet?: boolean;
 }
 
-export function PortfolioCard({ portfolio }: PortfolioProps) {
-  const pnlColor = portfolio.totalPnl >= 0 ? 'text-green-400' : 'text-red-400';
-  const ddColor = portfolio.drawdownPercent > 10 ? 'text-red-400' : portfolio.drawdownPercent > 5 ? 'text-yellow-400' : 'text-gray-400';
+export function PortfolioCard({
+  portfolio,
+  tradeCount = 0,
+  winRate = { wins: 0, total: 0 },
+  isTestnet = true,
+}: PortfolioProps) {
+  const pnlColor = portfolio.totalPnl >= 0 ? 'text-[#00ff88]' : 'text-[#ff4444]';
+  const ddColor = portfolio.drawdownPercent > 10 ? 'text-[#ff4444]' :
+                  portfolio.drawdownPercent > 5 ? 'text-[#ffaa00]' : 'text-[#888]';
+
+  const utilization = portfolio.equity > 0
+    ? Math.round(((portfolio.equity - portfolio.availableBalance) / portfolio.equity) * 100)
+    : 0;
+
+  const winRateStr = winRate.total > 0
+    ? `${Math.round((winRate.wins / winRate.total) * 100)}%`
+    : '--';
 
   return (
-    <div className="bg-gray-900 rounded-xl p-6 border border-gray-800">
-      <h2 className="text-lg font-semibold text-gray-300 mb-4">Portfolio</h2>
-      
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-        {/* Equity */}
-        <div>
-          <div className="text-sm text-gray-500 mb-1">Equity</div>
-          <div className="text-2xl font-bold">${portfolio.equity.toFixed(2)}</div>
-        </div>
+    <div className="bloomberg-card">
+      <div className="bloomberg-card-header flex justify-between items-center">
+        <span>PORTFOLIO</span>
+        <span className={`text-[10px] px-2 py-0.5 rounded-sm ${
+          isTestnet ? 'bg-[#ffaa00]/20 text-[#ffaa00]' : 'bg-[#00ff88]/20 text-[#00ff88]'
+        }`}>
+          {isTestnet ? 'TESTNET' : 'MAINNET'}
+        </span>
+      </div>
 
-        {/* Available */}
-        <div>
-          <div className="text-sm text-gray-500 mb-1">Available</div>
-          <div className="text-2xl font-bold">${portfolio.availableBalance.toFixed(2)}</div>
-        </div>
+      <div className="p-3">
+        <div className="grid grid-cols-6 gap-4">
+          {/* Equity */}
+          <div>
+            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Equity</div>
+            <div className="font-mono-numbers text-lg font-semibold">
+              ${portfolio.equity.toFixed(2)}
+            </div>
+          </div>
 
-        {/* P&L */}
-        <div>
-          <div className="text-sm text-gray-500 mb-1">Total P&L</div>
-          <div className={`text-2xl font-bold ${pnlColor}`}>
-            {portfolio.totalPnl >= 0 ? '+' : ''}{portfolio.totalPnl.toFixed(2)}
-            <span className="text-sm ml-1">
-              ({portfolio.totalPnlPercent >= 0 ? '+' : ''}{portfolio.totalPnlPercent.toFixed(2)}%)
-            </span>
+          {/* Available */}
+          <div>
+            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Available</div>
+            <div className="font-mono-numbers text-lg font-semibold">
+              ${portfolio.availableBalance.toFixed(2)}
+            </div>
+            <div className="text-[10px] text-[#555]">
+              {utilization}% util
+            </div>
           </div>
-        </div>
 
-        {/* Drawdown */}
-        <div>
-          <div className="text-sm text-gray-500 mb-1">Drawdown</div>
-          <div className={`text-2xl font-bold ${ddColor}`}>
-            {portfolio.drawdownPercent.toFixed(1)}%
+          {/* P&L Today */}
+          <div>
+            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">P&L Today</div>
+            <div className={`font-mono-numbers text-lg font-semibold ${pnlColor}`}>
+              {portfolio.totalPnl >= 0 ? '+' : ''}${Math.abs(portfolio.totalPnl).toFixed(2)}
+            </div>
+            <div className={`text-[10px] ${pnlColor}`}>
+              {portfolio.totalPnlPercent >= 0 ? '+' : ''}{portfolio.totalPnlPercent.toFixed(1)}%
+            </div>
           </div>
-          {/* Drawdown bar */}
-          <div className="mt-2 h-2 bg-gray-800 rounded-full overflow-hidden">
-            <div 
-              className={`h-full transition-all ${
-                portfolio.drawdownPercent > 10 ? 'bg-red-500' : 
-                portfolio.drawdownPercent > 5 ? 'bg-yellow-500' : 'bg-green-500'
-              }`}
-              style={{ width: `${Math.min(portfolio.drawdownPercent / 20 * 100, 100)}%` }}
-            />
+
+          {/* Drawdown */}
+          <div>
+            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Drawdown</div>
+            <div className={`font-mono-numbers text-lg font-semibold ${ddColor}`}>
+              {portfolio.drawdownPercent.toFixed(1)}%
+            </div>
+            {/* Drawdown bar */}
+            <div className="h-1 bg-[#1a1a1a] mt-1 rounded-sm overflow-hidden">
+              <div
+                className={`h-full transition-all ${
+                  portfolio.drawdownPercent > 10 ? 'bg-[#ff4444]' :
+                  portfolio.drawdownPercent > 5 ? 'bg-[#ffaa00]' : 'bg-[#00ff88]'
+                }`}
+                style={{ width: `${Math.min(portfolio.drawdownPercent / 20 * 100, 100)}%` }}
+              />
+            </div>
           </div>
-          <div className="text-xs text-gray-600 mt-1">Max: 20%</div>
+
+          {/* Win Rate */}
+          <div>
+            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Win Rate</div>
+            <div className="font-mono-numbers text-lg font-semibold">
+              {winRateStr}
+            </div>
+            <div className="text-[10px] text-[#555]">
+              {winRate.wins}/{winRate.total}
+            </div>
+          </div>
+
+          {/* Trades */}
+          <div>
+            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Trades</div>
+            <div className="font-mono-numbers text-lg font-semibold">
+              {tradeCount}
+            </div>
+            <div className="text-[10px] text-[#555]">
+              today
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -73,6 +73,11 @@ export class DeskServer {
     }
   }
 
+  // Broadcast current status to all clients
+  broadcastStatus(): void {
+    this.broadcast("status", this.getFullStatus());
+  }
+
   private handleRequest(req: IncomingMessage, res: ServerResponse): void {
     // CORS headers
     res.setHeader('Access-Control-Allow-Origin', '*');

@@ -7,6 +7,7 @@
 import { BaseAgent } from './base.js';
 import { TradeIdea, Position, AgentMessage } from '../lib/types.js';
 import { getHyperliquidClient, HyperliquidClient } from '../lib/hyperliquid.js';
+import { getSlackReporter } from '../lib/slack-reporter.js';
 
 interface ActiveTrade {
   idea: TradeIdea;
@@ -40,7 +41,7 @@ export class ExecutorAgent extends BaseAgent {
 
   constructor() {
     super('executor', {
-      interval: 5000, // Check orders every 5 seconds
+      interval: 15000, // Check orders every 15 seconds
     });
     
     this.client = getHyperliquidClient();
@@ -100,6 +101,23 @@ export class ExecutorAgent extends BaseAgent {
     
     this.activeTrades.set(idea.id, trade);
     
+
+    // Check for existing position - only one position per asset at a time
+    const address = this.client.getVaultAddress() || this.client.getAddress();
+    if (address) {
+      try {
+        const portfolio = await this.client.getPortfolio(address);
+        const existingPosition = portfolio.positions.find(p => p.asset === idea.asset);
+        if (existingPosition && Math.abs(existingPosition.size) > 0) {
+          this.log(`Skipping trade: Already have ${existingPosition.size > 0 ? "LONG" : "SHORT"} ${idea.asset} position`, "warn");
+          this.activeTrades.delete(idea.id);
+          return;
+        }
+      } catch (err) {
+        this.log(`Warning: Could not check existing positions: ${err}`, "warn");
+      }
+    }
+
     try {
       // Get current price for size calculation
       const marketData = await this.client.getMarketData(idea.asset);
@@ -163,8 +181,10 @@ export class ExecutorAgent extends BaseAgent {
         await this.placeTakeProfit(trade, takeProfitPrice);
         
         this.log(`Order filled: ${result.orderId}`);
+        getSlackReporter().execution(idea.asset, idea.direction, size, currentPrice, true, result.orderId);
       } else {
         this.log(`Order failed: ${result.status}`, 'error');
+        getSlackReporter().execution(idea.asset, idea.direction, size, currentPrice, false, undefined, result.status);
       }
       
       this.broadcastTradeUpdate(trade);
@@ -172,6 +192,7 @@ export class ExecutorAgent extends BaseAgent {
     } catch (err) {
       trade.status = 'failed';
       this.log(`Execution failed: ${err}`, 'error');
+      getSlackReporter().execution(idea.asset, idea.direction, 0, 0, false, undefined, String(err));
       this.broadcastTradeUpdate(trade);
     }
   }
@@ -259,6 +280,7 @@ export class ExecutorAgent extends BaseAgent {
           trade.closedAt = new Date();
           this.moveToHistory(id, trade);
           this.log(`Position closed: ${trade.idea.asset} | P&L: $${pnl.toFixed(2)} (${pnlPercent.toFixed(2)}%)`);
+          getSlackReporter().positionClosed(trade.idea.asset, trade.idea.direction, pnl, pnlPercent, 'SL/TP hit');
         }
       }
     } catch (err) {

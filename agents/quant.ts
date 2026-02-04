@@ -23,7 +23,7 @@ export class QuantAgent extends BaseAgent {
 
   constructor() {
     super('quant', {
-      interval: 15000, // Check every 15 seconds (faster for testing)
+      interval: 60000, // Check every 30 seconds (rate limit friendly) (faster for testing)
     });
   }
 
@@ -69,13 +69,15 @@ export class QuantAgent extends BaseAgent {
   private async fetchAllMarkets(): Promise<void> {
     const client = getHyperliquidClient();
     
-    for (const asset of this.watchlist) {
-      try {
-        const data = await client.getMarketData(asset);
+    try {
+      // Fetch all markets in one API call
+      const allData = await client.getAllMarketData(this.watchlist);
+      
+      for (const [asset, data] of allData) {
         this.addToHistory(asset, data);
-      } catch (err) {
-        this.log(`Failed to fetch ${asset}: ${err}`, 'warn');
       }
+    } catch (err) {
+      this.log(`Failed to fetch markets: ${err}`, "warn");
     }
   }
 

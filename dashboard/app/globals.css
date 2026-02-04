@@ -1,8 +1,20 @@
 @import "tailwindcss";
 
+/* Bloomberg-inspired color palette */
 :root {
-  --background: #030712;
-  --foreground: #f9fafb;
+  --background: #0a0a0a;
+  --foreground: #ffffff;
+  --card-bg: #111111;
+  --border: #1a1a1a;
+  --border-bright: #333333;
+  --text-muted: #888888;
+  --text-dim: #555555;
+  --green: #00ff88;
+  --green-dim: #00cc66;
+  --red: #ff4444;
+  --red-dim: #cc3333;
+  --amber: #ffaa00;
+  --blue: #0088ff;
 }
 
 body {
@@ -13,34 +25,117 @@ body {
 
 /* Custom scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 4px;
+  height: 4px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #1f2937;
-  border-radius: 3px;
+  background: #0a0a0a;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #4b5563;
-  border-radius: 3px;
+  background: #333;
+  border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #6b7280;
+  background: #444;
 }
 
-/* Animations */
+/* Bloomberg-style animations */
 @keyframes pulse-slow {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+@keyframes flash-green {
+  0% { background-color: rgba(0, 255, 136, 0.3); }
+  100% { background-color: transparent; }
+}
+
+@keyframes flash-red {
+  0% { background-color: rgba(255, 68, 68, 0.3); }
+  100% { background-color: transparent; }
 }
 
 .animate-pulse-slow {
   animation: pulse-slow 2s ease-in-out infinite;
+}
+
+.animate-flash-green {
+  animation: flash-green 0.5s ease-out;
+}
+
+.animate-flash-red {
+  animation: flash-red 0.5s ease-out;
+}
+
+/* Typography utilities */
+.font-mono-numbers {
+  font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bloomberg card style */
+.bloomberg-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+}
+
+.bloomberg-card-header {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+/* Status indicators */
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.status-dot.running {
+  background: var(--green);
+  box-shadow: 0 0 6px var(--green);
+}
+
+.status-dot.stopped {
+  background: var(--text-dim);
+}
+
+.status-dot.error {
+  background: var(--red);
+  box-shadow: 0 0 6px var(--red);
+}
+
+/* Sentiment colors */
+.sentiment-bullish { color: var(--green); }
+.sentiment-bearish { color: var(--red); }
+.sentiment-neutral { color: var(--text-muted); }
+
+.bg-bullish { background-color: rgba(0, 255, 136, 0.15); }
+.bg-bearish { background-color: rgba(255, 68, 68, 0.15); }
+.bg-neutral { background-color: rgba(136, 136, 136, 0.15); }
+
+/* Dense grid spacing */
+.dense-grid {
+  gap: 2px;
+}
+
+/* Ticker tape style */
+.ticker-item {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 16px;
+  border-right: 1px solid var(--border);
+}
+
+.ticker-item:last-child {
+  border-right: none;
 }

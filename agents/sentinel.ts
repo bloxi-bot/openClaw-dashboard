@@ -71,7 +71,7 @@ export class SentinelAgent extends BaseAgent {
     for (const asset of this.watchlist) {
       const signal = this.analyzeAssetSentiment(asset);
       
-      if (signal && Math.abs(signal.strength) > 50) {
+      if (signal && Math.abs(signal.strength) > 30) {
         // Strong sentiment - notify strategist
         this.send('strategist', 'signal', {
           type: 'sentiment',

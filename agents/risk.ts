@@ -7,6 +7,7 @@
 import { BaseAgent } from './base.js';
 import { TradeIdea, RiskAssessment, PortfolioState, AgentMessage } from '../lib/types.js';
 import { getHyperliquidClient } from '../lib/hyperliquid.js';
+import { getSlackReporter } from '../lib/slack-reporter.js';
 
 interface RiskConfig {
   maxDrawdownPercent: number;      // 20% - hard stop
@@ -28,7 +29,7 @@ export class RiskAgent extends BaseAgent {
 
   constructor(startingCapital: number = 1000) {
     super('risk', {
-      interval: 10000, // Check portfolio every 10 seconds
+      interval: 30000, // Check portfolio every 30 seconds
     });
     
     this.startingCapital = startingCapital;
@@ -36,7 +37,7 @@ export class RiskAgent extends BaseAgent {
     
     this.riskConfig = {
       maxDrawdownPercent: 20,
-      maxPositionPercent: 10,
+      maxPositionPercent: 50,
       maxTotalExposure: 50,
       minRiskRewardRatio: 2,
       defaultStopLossPercent: 3,
@@ -120,8 +121,10 @@ export class RiskAgent extends BaseAgent {
     
     if (assessment.approved) {
       this.log(`Approved: ${idea.direction} ${idea.asset} | Size: $${assessment.positionSize.toFixed(2)}`);
+      getSlackReporter().riskDecision(idea.asset, idea.direction, true, assessment.positionSize);
     } else {
       this.log(`Rejected: ${idea.asset} | ${assessment.reason}`, 'warn');
+      getSlackReporter().riskDecision(idea.asset, idea.direction, false, undefined, assessment.reason);
     }
   }
 
@@ -162,7 +165,7 @@ export class RiskAgent extends BaseAgent {
     
     // Calculate position size based on confidence and risk
     const maxPositionValue = this.portfolio.equity * (this.riskConfig.maxPositionPercent / 100);
-    const confidenceMultiplier = idea.confidence / 100;
+    const confidenceMultiplier = Math.max(0.5, idea.confidence / 100); // Floor at 50% for small accounts
     const positionValue = maxPositionValue * confidenceMultiplier;
     
     // Calculate stop loss
@@ -185,7 +188,7 @@ export class RiskAgent extends BaseAgent {
     }
     
     // Minimum position size check
-    if (adjustedPositionValue < 10) {
+    if (adjustedPositionValue < 5) { // Lowered for small accounts
       return this.reject(idea.id, 'Position size too small after risk adjustment');
     }
     

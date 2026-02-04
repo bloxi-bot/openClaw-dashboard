@@ -1,65 +1,99 @@
 'use client';
 
+import { useState, useEffect } from 'react';
+
 interface Agent {
   name: string;
   status: 'running' | 'stopped' | 'error';
   lastTick?: string;
+  lastActivity?: {
+    message: string;
+    timestamp: string;
+  };
 }
 
 interface AgentStatusProps {
   agents: Agent[];
 }
 
-const agentIcons: Record<string, string> = {
-  Sentinel: '👁️',
-  Quant: '📊',
-  Scout: '🔍',
-  Strategist: '🧠',
-  Risk: '🛡️',
-  Executor: '⚡',
-};
-
-const statusColors: Record<string, string> = {
-  running: 'bg-green-500',
-  stopped: 'bg-gray-500',
-  error: 'bg-red-500',
+// Default activity messages based on agent role
+const defaultActivity: Record<string, string> = {
+  Sentinel: 'Monitoring news feeds...',
+  Quant: 'Analyzing market data...',
+  Scout: 'Scanning for opportunities...',
+  Strategist: 'Evaluating signals...',
+  Risk: 'Checking portfolio health...',
+  Executor: 'Waiting for trade signals...',
 };
 
 export function AgentStatus({ agents }: AgentStatusProps) {
+  const [now, setNow] = useState(new Date());
+
+  // Update "time ago" every second
+  useEffect(() => {
+    const interval = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const formatTimeAgo = (timestamp?: string) => {
+    if (!timestamp) return '--';
+
+    const diff = Math.floor((now.getTime() - new Date(timestamp).getTime()) / 1000);
+
+    if (diff < 0) return 'now';
+    if (diff < 5) return 'now';
+    if (diff < 60) return `${diff}s ago`;
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    return `${Math.floor(diff / 3600)}h ago`;
+  };
+
+  const runningCount = agents.filter(a => a.status === 'running').length;
+
   return (
-    <div className="bg-gray-900 rounded-xl p-6 border border-gray-800 h-full">
-      <h2 className="text-lg font-semibold text-gray-300 mb-4">Agents</h2>
-      
-      <div className="space-y-3">
-        {agents.map((agent) => (
-          <div 
-            key={agent.name}
-            className="flex items-center justify-between p-3 bg-gray-800/50 rounded-lg"
-          >
-            <div className="flex items-center gap-3">
-              <span className="text-xl">{agentIcons[agent.name] || '🤖'}</span>
-              <div>
-                <div className="font-medium">{agent.name}</div>
-                {agent.lastTick && (
-                  <div className="text-xs text-gray-500">
-                    Last tick: {new Date(agent.lastTick).toLocaleTimeString()}
-                  </div>
+    <div className="bloomberg-card h-full flex flex-col">
+      <div className="bloomberg-card-header flex justify-between items-center">
+        <span>AGENTS</span>
+        <span className={`text-[10px] ${runningCount === agents.length ? 'text-[#00ff88]' : 'text-[#ffaa00]'}`}>
+          {runningCount}/{agents.length} Running
+        </span>
+      </div>
+
+      <div className="flex-1 overflow-y-auto">
+        {agents.map((agent) => {
+          const activity = agent.lastActivity?.message || defaultActivity[agent.name] || 'Idle';
+          const activityTime = agent.lastActivity?.timestamp || agent.lastTick;
+
+          return (
+            <div
+              key={agent.name}
+              className="flex items-center gap-2 px-3 py-2 border-b border-[#1a1a1a] last:border-b-0 hover:bg-[#1a1a1a]/50"
+            >
+              {/* Status dot */}
+              <div className={`status-dot flex-shrink-0 ${agent.status}`} />
+
+              {/* Agent name */}
+              <span className="text-xs font-semibold w-20 text-white">
+                {agent.name}
+              </span>
+
+              {/* Activity message */}
+              <span className="flex-1 text-xs text-[#888] truncate">
+                {agent.status === 'stopped' ? (
+                  <span className="text-[#555]">Stopped</span>
+                ) : agent.status === 'error' ? (
+                  <span className="text-[#ff4444]">Error</span>
+                ) : (
+                  activity
                 )}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className={`w-2 h-2 rounded-full ${statusColors[agent.status]} ${
-                agent.status === 'running' ? 'animate-pulse' : ''
-              }`} />
-              <span className={`text-xs ${
-                agent.status === 'running' ? 'text-green-400' :
-                agent.status === 'error' ? 'text-red-400' : 'text-gray-400'
-              }`}>
-                {agent.status}
+              </span>
+
+              {/* Time ago */}
+              <span className="text-[10px] text-[#555] w-12 text-right font-mono-numbers">
+                {agent.status === 'running' ? formatTimeAgo(activityTime) : '--'}
               </span>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

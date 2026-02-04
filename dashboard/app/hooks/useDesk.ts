@@ -50,7 +50,6 @@ interface DeskStatus {
     lastTick?: string;
   }>;
   paused: boolean;
-  network?: "testnet" | "mainnet";
   pauseReason?: string;
 }
 
@@ -74,6 +73,7 @@ export function useDesk() {
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const restSuccessRef = useRef(false); // Track if REST is working
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
@@ -86,6 +86,7 @@ export function useDesk() {
         console.log('[WS] Connected');
         setConnected(true);
         setError(null);
+        restSuccessRef.current = false; // Reset REST fallback flag
       };
 
       ws.onmessage = (event) => {
@@ -93,16 +94,16 @@ export function useDesk() {
           const msg = JSON.parse(event.data);
           
           if (msg.type === 'status' && msg.data) {
-            setStatus(msg.data);
+            // Only update if we have actual data (not empty object)
+            if (Object.keys(msg.data).length > 0) {
+              setStatus(msg.data);
+            }
           } else if (msg.type === 'trade_update') {
-            // Handle incremental trade updates
             setStatus(prev => {
               if (!prev) return prev;
-              // Could update specific trade here
               return prev;
             });
           } else if (msg.type === 'signal') {
-            // Handle new signals
             setStatus(prev => {
               if (!prev) return prev;
               const newSignal = msg.data;
@@ -122,47 +123,53 @@ export function useDesk() {
         setConnected(false);
         wsRef.current = null;
         
-        // Reconnect after 3 seconds
+        // Reconnect after 5 seconds (increased from 3)
         reconnectTimeoutRef.current = setTimeout(() => {
           connect();
-        }, 3000);
+        }, 5000);
       };
 
       ws.onerror = () => {
-        setError('WebSocket connection failed');
+        // Only set error if REST fallback isn't working
+        if (!restSuccessRef.current) {
+          setError('WebSocket connection failed');
+        }
         ws.close();
       };
 
     } catch (err) {
-      setError('Failed to connect');
+      if (!restSuccessRef.current) {
+        setError('Failed to connect');
+      }
       console.error('[WS] Connection error:', err);
     }
   }, []);
 
-  // Fallback: fetch status via REST if WS not connected
+  // Fetch status via REST - primary data source when WS is unavailable
   const fetchStatus = useCallback(async () => {
-    if (connected) return; // Skip if WS is connected
-    
     try {
       const res = await fetch(`${getApiUrl()}/status`);
       if (!res.ok) throw new Error('Failed to fetch');
       const data = await res.json();
       setStatus(data);
+      restSuccessRef.current = true;
+      // Clear error when REST works - we have data!
       setError(null);
     } catch (err) {
-      // Don't overwrite WS error
-      if (!connected) {
-        setError('API not available - using mock data');
+      // Only set error if we don't have any data source
+      if (!connected && !restSuccessRef.current) {
+        setError('API not available');
       }
     }
   }, [connected]);
 
   useEffect(() => {
+    // Try WebSocket first
     connect();
     
-    // Also try REST API as fallback
+    // Fetch via REST immediately and periodically
     fetchStatus();
-    const interval = setInterval(fetchStatus, 10000);
+    const interval = setInterval(fetchStatus, 3000); // Poll every 3s for live updates
 
     return () => {
       clearInterval(interval);

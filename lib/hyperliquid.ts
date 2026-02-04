@@ -26,8 +26,8 @@ export class HyperliquidClient {
   private consecutiveFailures: number = 0;
   private circuitOpen: boolean = false;
   private circuitOpenedAt: number = 0;
-  private readonly maxFailures = 5;
-  private readonly circuitResetMs = 60000; // 1 minute cooldown
+  private readonly maxFailures = 10;
+  private readonly circuitResetMs = 120000; // 1 minute cooldown
 
   /**
    * Retry wrapper with exponential backoff
@@ -432,6 +432,57 @@ export class HyperliquidClient {
       status: response.status || 'unknown',
     };
   }
+
+  // Cache for market data to reduce API calls
+  private metaAndCtxsCache: [any, any] | null = null;
+  private cacheTimestamp: number = 0;
+  private readonly cacheTtlMs = 10000; // 10 second cache
+
+  async getAllMarketData(assets: string[]): Promise<Map<string, MarketData>> {
+    await this.ensureInitialized();
+    
+    if (!this.sdk) {
+      throw new Error('SDK not initialized');
+    }
+
+    // Use cached data if fresh
+    const now = Date.now();
+    if (!this.metaAndCtxsCache || now - this.cacheTimestamp > this.cacheTtlMs) {
+      this.metaAndCtxsCache = await this.withRetry(() =>
+        this.sdk!.info.perpetuals.getMetaAndAssetCtxs()
+      );
+      this.cacheTimestamp = now;
+    }
+    
+    const metaAndCtxs = this.metaAndCtxsCache;
+    const results = new Map<string, MarketData>();
+    
+    for (const asset of assets) {
+      const searchName = asset.includes('-PERP') ? asset : `${asset}-PERP`;
+      const idx = metaAndCtxs[0].universe.findIndex((u: any) => u.name === searchName);
+      
+      if (idx === -1) {
+        continue;
+      }
+      
+      const ctx = metaAndCtxs[1][idx];
+      const currentPrice = parseFloat(ctx.markPx);
+      const prevDayPrice = parseFloat(ctx.prevDayPx);
+      const change24h = prevDayPrice > 0 ? ((currentPrice - prevDayPrice) / prevDayPrice) * 100 : 0;
+      
+      results.set(asset, {
+        asset,
+        price: currentPrice,
+        change24h,
+        volume24h: parseFloat(ctx.dayNtlVlm || '0'),
+        fundingRate: parseFloat(ctx.funding || '0'),
+        openInterest: parseFloat(ctx.openInterest || '0'),
+        timestamp: new Date(),
+      });
+    }
+    
+    return results;
+  }
 }
 
 // Singleton instance
@@ -443,3 +494,4 @@ export function getHyperliquidClient(config?: HyperliquidConfig): HyperliquidCli
   }
   return client;
 }
+

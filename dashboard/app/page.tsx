@@ -1,20 +1,24 @@
 'use client';
 
+import { useState, useMemo } from 'react';
+import { MarketTicker } from './components/MarketTicker';
 import { PortfolioCard } from './components/PortfolioCard';
 import { PositionsTable } from './components/PositionsTable';
 import { SignalsPanel } from './components/SignalsPanel';
 import { AgentStatus } from './components/AgentStatus';
 import { TradeHistory } from './components/TradeHistory';
+import { SessionStats } from './components/SessionStats';
 import { useDesk } from './hooks/useDesk';
 
 export default function Dashboard() {
   const { status, connected, error } = useDesk();
+  const [sessionStart] = useState(() => new Date());
 
   // Mock data for when API isn't available
   const mockStatus = {
     portfolio: {
-      equity: 1000,
-      availableBalance: 850,
+      equity: 52.87,
+      availableBalance: 44.94,
       totalPnl: 0,
       totalPnlPercent: 0,
       drawdown: 0,
@@ -38,81 +42,97 @@ export default function Dashboard() {
 
   const displayStatus = status || mockStatus;
 
+  // Calculate trade stats
+  const tradeStats = useMemo(() => {
+    const today = new Date().toDateString();
+    const todayTrades = displayStatus.trades?.filter(t =>
+      new Date(t.timestamp).toDateString() === today
+    ) || [];
+
+    const closedTrades = todayTrades.filter(t => t.status === 'closed');
+    const wins = closedTrades.filter(t => (t.pnl || 0) > 0).length;
+
+    return {
+      count: todayTrades.length,
+      winRate: { wins, total: closedTrades.length },
+    };
+  }, [displayStatus.trades]);
+
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
+    <div className="min-h-screen bg-[#0a0a0a] text-white flex flex-col">
+      {/* Market Ticker */}
+      <MarketTicker assets={['BTC', 'ETH', 'SOL']} testnet={false} />
+
       {/* Header */}
-      <header className="border-b border-gray-800 px-6 py-4">
+      <header className="border-b border-[#1a1a1a] px-4 py-2">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <h1 className="text-2xl font-bold bg-gradient-to-r from-green-400 to-emerald-500 bg-clip-text text-transparent">
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-bold text-[#00ff88]">
               THE DESK
             </h1>
-            <span className="text-sm text-gray-500">AI Trading Desk</span>
+            <span className="text-[10px] text-[#555] uppercase tracking-wide">
+              AI Trading Desk
+            </span>
           </div>
-          <div className="flex items-center gap-4">
-            {/* Connection Status */}
-            <div className="flex items-center gap-2">
-              <div className={`w-2 h-2 rounded-full ${connected ? 'bg-green-400' : 'bg-yellow-400'} ${connected ? 'animate-pulse' : ''}`} />
-              <span className="text-xs text-gray-500">
-                {connected ? 'Live' : 'Reconnecting...'}
-              </span>
-            </div>
-            
+          <div className="flex items-center gap-3">
             {/* Trading Status */}
             {displayStatus.paused ? (
-              <span className="px-3 py-1 bg-red-500/20 text-red-400 rounded-full text-sm">
-                ⚠️ PAUSED
+              <span className="px-2 py-0.5 bg-[#ff4444]/20 text-[#ff4444] text-[10px] font-semibold uppercase tracking-wide">
+                PAUSED
               </span>
             ) : (
-              <span className="px-3 py-1 bg-green-500/20 text-green-400 rounded-full text-sm flex items-center gap-2">
-                <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>
+              <span className="px-2 py-0.5 bg-[#00ff88]/20 text-[#00ff88] text-[10px] font-semibold uppercase tracking-wide flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 bg-[#00ff88] rounded-full animate-pulse" />
                 ACTIVE
               </span>
             )}
-            
-            <span className={"text-sm px-2 py-1 rounded " + (displayStatus.network === 'mainnet' ? 'bg-green-500/20 text-green-400' : 'bg-gray-800 text-gray-500')}>
-              {displayStatus.network === "mainnet" ? "MAINNET" : "Testnet"}
-            </span>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="p-6">
-        {error && !connected && !status && (
-          <div className="mb-6 p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-lg text-yellow-400 flex items-center gap-3">
-            <span>⚠️</span>
-            <span>{error}</span>
-            <span className="text-yellow-500/50 text-sm">• Start the agents: npm run dev</span>
+      <main className="flex-1 p-3 overflow-auto">
+        {error && !connected && (
+          <div className="mb-3 px-3 py-2 bg-[#ffaa00]/10 border border-[#ffaa00]/30 text-[#ffaa00] text-xs flex items-center gap-2">
+            <span>Warning: {error}</span>
+            <span className="text-[#ffaa00]/50">• Start agents: npm run dev</span>
           </div>
         )}
 
-        {/* Top Row: Portfolio + Agents */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-          <div className="lg:col-span-2">
-            <PortfolioCard portfolio={displayStatus.portfolio} />
-          </div>
-          <div>
-            <AgentStatus agents={displayStatus.agents} />
-          </div>
+        {/* Top Row: Portfolio */}
+        <div className="mb-3">
+          <PortfolioCard
+            portfolio={displayStatus.portfolio}
+            tradeCount={tradeStats.count}
+            winRate={tradeStats.winRate}
+            isTestnet={true}
+          />
         </div>
 
-        {/* Middle Row: Positions */}
-        <div className="mb-6">
-          <PositionsTable positions={displayStatus.positions} />
+        {/* Middle Row: Agents + Positions */}
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 mb-3">
+          <div className="lg:col-span-1">
+            <AgentStatus agents={displayStatus.agents} />
+          </div>
+          <div className="lg:col-span-3">
+            <PositionsTable positions={displayStatus.positions} />
+          </div>
         </div>
 
         {/* Bottom Row: Signals + History */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           <SignalsPanel signals={displayStatus.signals} />
           <TradeHistory trades={displayStatus.trades} />
         </div>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-gray-800 px-6 py-3 text-center text-xs text-gray-600">
-        The Desk v0.1.0 • Hyperliquid {displayStatus.network === "mainnet" ? "Mainnet" : "Testnet"} • Not Financial Advice
-      </footer>
+      {/* Session Stats Footer */}
+      <SessionStats
+        signalCount={displayStatus.signals?.length || 0}
+        tradeCount={tradeStats.count}
+        connected={connected}
+        sessionStart={sessionStart}
+      />
     </div>
   );
 }

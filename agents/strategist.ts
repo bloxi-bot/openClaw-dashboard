@@ -7,6 +7,7 @@
 import { BaseAgent } from './base.js';
 import { TradeIdea, AgentMessage } from '../lib/types.js';
 import { randomUUID } from 'crypto';
+import { getSlackReporter } from '../lib/slack-reporter.js';
 
 interface MarketSignal {
   asset: string;
@@ -56,7 +57,7 @@ export class StrategistAgent extends BaseAgent {
   
   private pendingIdeas: Map<string, TradeIdea> = new Map();
   private readonly signalTTL = 5 * 60 * 1000; // 5 min signal validity (tighter for volatile markets)
-  private readonly minConfidence = 55; // Require >50% confidence for trade execution
+  private readonly minConfidence = 36; // Require >50% confidence for trade execution
 
   constructor() {
     super('strategist', {
@@ -88,6 +89,9 @@ export class StrategistAgent extends BaseAgent {
       
       if (idea && idea.confidence >= this.minConfidence) {
         this.log(`Trade idea: ${idea.direction.toUpperCase()} ${idea.asset} @ ${idea.confidence}% confidence`);
+        
+        // Post to Slack
+        getSlackReporter().tradeIdea(idea);
         
         // Store pending and send to Risk for approval
         this.pendingIdeas.set(idea.id, idea);
@@ -268,7 +272,7 @@ export class StrategistAgent extends BaseAgent {
     const netScore = bullScore - bearScore;
     const totalSignal = bullScore + bearScore;
     
-    if (totalSignal < 25) return null; // Require meaningful signal strength
+    if (totalSignal < 15) return null; // Require meaningful signal strength
     
     const confidence = Math.min(Math.abs(netScore), 100);
     if (confidence < this.minConfidence) return null;

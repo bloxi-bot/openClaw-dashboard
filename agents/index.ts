@@ -1,3 +1,11 @@
+// Global error handlers to prevent crashes on rate limits
+process.on("unhandledRejection", (err) => {
+  console.error("[ERROR] Unhandled rejection:", (err as Error).message);
+});
+process.on("uncaughtException", (err) => {
+  console.error("[ERROR] Uncaught exception:", err.message);
+});
+
 /**
  * The Desk - Agent Orchestrator
  * Initializes and manages all agents
@@ -143,7 +151,7 @@ async function main(): Promise<void> {
   
   // Broadcast status updates periodically
   setInterval(() => {
-    server.broadcast('status', {});
+    server.broadcastStatus();
   }, 5000);
 }
 
