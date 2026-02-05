@@ -131,14 +131,15 @@ export class UTBotRSI15mAgent extends BaseAgent {
       this.log(`[${asset}] UT Bot: ${utSignal.signal.toUpperCase()} @ $${currentPrice.toFixed(2)}, RSI: ${currentRSI.toFixed(1)}, Stop: $${utSignal.stopPrice.toFixed(2)}, ATR: $${atr[atr.length-1]?.toFixed(2) || '?'}`);
     }
     
-    // Check for trade conditions - UT Bot signal only (RSI filter removed)
+    // Check for trade conditions - Pure UT Bot signal following
+    // Flip positions on every signal change (no RSI filter)
     let idea: TradeIdea | null = null;
 
     if (utSignal.signal === 'buy' && lastSig !== 'buy') {
-      this.log(`[${asset}] 🎯 ENTRY: BUY signal, RSI ${currentRSI.toFixed(1)}`);
+      this.log(`[${asset}] 🎯 ENTRY: BUY signal (RSI: ${currentRSI.toFixed(1)})`);
       idea = this.createTradeIdea(asset, 'long', currentPrice, currentRSI, utSignal.stopPrice);
     } else if (utSignal.signal === 'sell' && lastSig !== 'sell') {
-      this.log(`[${asset}] 🎯 ENTRY: SELL signal, RSI ${currentRSI.toFixed(1)}`);
+      this.log(`[${asset}] 🎯 ENTRY: SELL signal (RSI: ${currentRSI.toFixed(1)})`);
       idea = this.createTradeIdea(asset, 'short', currentPrice, currentRSI, utSignal.stopPrice);
     }
     

@@ -175,6 +175,22 @@ export class BacktestEngine {
 
     console.log('\nSimulation complete!\n');
 
+    // Close any remaining open positions for accurate metrics
+    const openPositions = this.mockClient.getPositions();
+    if (openPositions.length > 0) {
+      console.log(`Closing ${openPositions.length} open position(s) at end of backtest...`);
+      for (const position of openPositions) {
+        this.mockClient.closePosition(position.asset);
+      }
+      // Record final equity after closing positions
+      const finalCandles = this.dataProvider.getCandlesAt(
+        this.config.assets,
+        this.config.endDate,
+        this.config.interval
+      );
+      this.mockClient.updateMarketData(this.config.endDate, finalCandles);
+    }
+
     // 4. Calculate metrics
     console.log('Step 4: Calculating performance metrics...');
     const trades = this.mockClient.getTradeHistory();

@@ -350,8 +350,8 @@ export class ExecutorAgent extends BaseAgent {
 
   private async closePosition(asset: string, reason: string): Promise<void> {
     this.log(`Closing ${asset}: ${reason}`);
-    
-    // Find the trade
+
+    // Find the trade in our tracking (if we have it)
     let tradeEntry: [string, ActiveTrade] | undefined;
     for (const entry of this.activeTrades.entries()) {
       if (entry[1].idea.asset === asset && entry[1].status === 'open') {
@@ -359,44 +359,46 @@ export class ExecutorAgent extends BaseAgent {
         break;
       }
     }
-    
-    if (!tradeEntry) {
-      this.log(`No open trade found for ${asset}`, 'warn');
-      return;
-    }
-    
-    const [id, trade] = tradeEntry;
-    
+
     if (!this.client.canSign()) {
       this.log('[SIMULATION] Would close position', 'warn');
-      trade.status = 'closed';
-      trade.closedAt = new Date();
-      this.moveToHistory(id, trade);
+      if (tradeEntry) {
+        const [id, trade] = tradeEntry;
+        trade.status = 'closed';
+        trade.closedAt = new Date();
+        this.moveToHistory(id, trade);
+      }
       return;
     }
-    
+
     try {
-      // Cancel existing orders
-      if (trade.stopLossOrderId) {
-        await this.client.cancelOrder(trade.stopLossOrderId);
+      // Cancel existing orders if we have them tracked
+      if (tradeEntry) {
+        const [, trade] = tradeEntry;
+        if (trade.stopLossOrderId) {
+          await this.client.cancelOrder(trade.stopLossOrderId);
+        }
+        if (trade.takeProfitOrderId) {
+          await this.client.cancelOrder(trade.takeProfitOrderId);
+        }
       }
-      if (trade.takeProfitOrderId) {
-        await this.client.cancelOrder(trade.takeProfitOrderId);
+
+      // Close position via client directly (works even if not in our tracking)
+      const result = await this.client.closePosition(asset);
+
+      if (result) {
+        this.log(`Position closed: ${asset} (order: ${result.orderId})`);
+
+        // Update internal tracking if we had it
+        if (tradeEntry) {
+          const [id, trade] = tradeEntry;
+          trade.status = 'closed';
+          trade.closedAt = new Date();
+          this.moveToHistory(id, trade);
+        }
+      } else {
+        this.log(`No position to close for ${asset}`, 'warn');
       }
-      
-      // Close position
-      await this.client.placeMarketOrder({
-        asset,
-        isBuy: trade.idea.direction === 'short',
-        size: trade.size || 0,
-        reduceOnly: true,
-      });
-      
-      trade.status = 'closed';
-      trade.closedAt = new Date();
-      this.moveToHistory(id, trade);
-      
-      this.log(`Position closed: ${asset}`);
     } catch (err) {
       this.log(`Failed to close ${asset}: ${err}`, 'error');
     }

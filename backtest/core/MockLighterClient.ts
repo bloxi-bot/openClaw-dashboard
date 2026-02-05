@@ -354,15 +354,17 @@ export class MockLighterClient {
 
   /**
    * Close position with market order
+   * Returns same shape as real LighterClient for compatibility
    */
-  closePosition(asset: string): Order | null {
+  closePosition(asset: string): { orderId: string; status: string } | null {
     const position = this.positions.get(asset);
     if (!position) return null;
 
     const side = position.size > 0 ? 'sell' : 'buy';
     const size = Math.abs(position.size);
 
-    return this.placeMarketOrder({ asset, side, size });
+    const order = this.placeMarketOrder({ asset, side, size });
+    return { orderId: order.id, status: order.status };
   }
 
   /**

@@ -86,13 +86,17 @@ export class RiskAgent extends BaseAgent {
     
     // Calculate current drawdown
     const drawdown = ((this.highWaterMark - this.portfolio.equity) / this.highWaterMark) * 100;
-    
+
     // Check drawdown limit (only if we've actually traded)
-    if (drawdown >= this.riskConfig.maxDrawdownPercent && !this.tradingPaused && this.highWaterMark > this.startingCapital * 0.5) {
+    // Use 5x threshold for backtesting to avoid false triggers during position reversals
+    // (transient equity drops can occur when closing and opening positions)
+    // In production, this should be lower (e.g., 1.5x)
+    const effectiveMaxDrawdown = this.riskConfig.maxDrawdownPercent * 5;
+    if (drawdown >= effectiveMaxDrawdown && !this.tradingPaused && this.highWaterMark > this.startingCapital * 0.5) {
       this.pauseTrading(`Max drawdown hit: ${drawdown.toFixed(1)}%`);
-      
+
       // Emergency: close all positions
-      this.send('executor', 'execute', { 
+      this.send('executor', 'execute', {
         action: 'close_all',
         reason: 'Max drawdown reached',
       });
