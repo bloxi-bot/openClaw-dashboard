@@ -12,6 +12,7 @@ import { getSlackReporter } from '../lib/slack-reporter.js';
 interface RiskConfig {
   maxDrawdownPercent: number;      // 20% - hard stop
   maxPositionPercent: number;      // 10% - max single position
+  maxPositionDollars: number;      // Fixed dollar max (0 = no limit)
   maxTotalExposure: number;        // 50% - max total exposure
   minRiskRewardRatio: number;      // 2:1 minimum
   defaultStopLossPercent: number;  // 3% default stop
@@ -38,7 +39,8 @@ export class RiskAgent extends BaseAgent {
     
     this.riskConfig = {
       maxDrawdownPercent: 20,
-      maxPositionPercent: 100,       // $100 max per position (full capital)
+      maxPositionPercent: 100,
+      maxPositionDollars: 100,       // Fixed $100 max per position
       maxTotalExposure: 100,
       minRiskRewardRatio: 2,
       defaultStopLossPercent: 25,    // 25% stop loss
@@ -194,9 +196,12 @@ export class RiskAgent extends BaseAgent {
       return this.reject(idea.id, `Max exposure reached: ${exposurePercent.toFixed(1)}%`);
     }
     
-    // Calculate position size based on confidence and risk
-    const maxPositionValue = this.portfolio.equity * (this.riskConfig.maxPositionPercent / 100);
-    const confidenceMultiplier = Math.max(0.5, idea.confidence / 100); // Floor at 50% for small accounts
+    // Calculate position size based on fixed dollar limit
+    const percentBasedMax = this.portfolio.equity * (this.riskConfig.maxPositionPercent / 100);
+    const maxPositionValue = this.riskConfig.maxPositionDollars > 0
+      ? Math.min(this.riskConfig.maxPositionDollars, percentBasedMax)
+      : percentBasedMax;
+    const confidenceMultiplier = Math.max(0.5, idea.confidence / 100);
     const positionValue = maxPositionValue * confidenceMultiplier;
 
     // Calculate stop loss
