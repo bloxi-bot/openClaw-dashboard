@@ -12,13 +12,9 @@ process.on("uncaughtException", (err) => {
  */
 
 import { BaseAgent, MessageBus } from './base.js';
-import { SentinelAgent } from './sentinel.js';
-import { QuantAgent } from './quant.js';
-import { ScoutAgent } from './scout.js';
-import { StrategistAgent } from './strategist.js';
 import { RiskAgent } from './risk.js';
 import { ExecutorAgent } from './executor.js';
-// import { Fahad15Agent } from './fahad15.js';
+import { Fahad15Agent } from './fahad15.js';
 import { getLighterClient } from '../lib/lighter.js';
 import { config } from 'dotenv';
 
@@ -47,16 +43,12 @@ export class TheDesk {
       console.log('[LIGHTER] Skipping Lighter init:', (e as Error).message);
     }
     
-    // Create agents
+    // Create agents - fahad15 strategy with risk management and execution
     const startingCapital = deskConfig?.startingCapital || parseFloat(process.env.STARTING_CAPITAL || "1000");
     
-    this.agents.set('sentinel', new SentinelAgent());
-    this.agents.set('quant', new QuantAgent());
-    this.agents.set('scout', new ScoutAgent());
-    this.agents.set('strategist', new StrategistAgent());
+    this.agents.set('fahad15', new Fahad15Agent());
     this.agents.set('risk', new RiskAgent(startingCapital));
     this.agents.set('executor', new ExecutorAgent());
-    // this.agents.set('fahad15', new Fahad15Agent());
     
     // Connect all agents to message bus
     for (const agent of this.agents.values()) {
@@ -159,4 +151,4 @@ async function main(): Promise<void> {
 // Run if executed directly
 main().catch(console.error);
 
-export { SentinelAgent, QuantAgent, ScoutAgent, StrategistAgent, RiskAgent, ExecutorAgent };
+export { Fahad15Agent, RiskAgent, ExecutorAgent };
