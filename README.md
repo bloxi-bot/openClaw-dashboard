@@ -4,9 +4,9 @@
 
 ## Overview
 
-The Desk is an autonomous AI trading system that uses the **fahad15 strategy** (UT Bot + RSI on 15-minute candles) to trade perpetual futures on Lighter.xyz.
+The Desk is an autonomous AI trading system that uses the **UTBot-RSI-15m** strategy (UT Bot + RSI on 15-minute candles) to trade perpetual futures on Lighter.xyz.
 
-## Strategy: fahad15
+## Strategy: UTBot-RSI-15m
 
 15-minute candle strategy using:
 - **UT Bot** (ATR trailing stop) for entry signals
@@ -33,27 +33,27 @@ The Desk is an autonomous AI trading system that uses the **fahad15 strategy** (
 ## Architecture
 
 ```
-┌─────────────────┐
-│    Fahad15      │
-│  (UT Bot + RSI) │
-└────────┬────────┘
-         ▼
-┌─────────────────┐
-│      Risk       │
-│ (Position Size) │
-└────────┬────────┘
-         ▼
-┌─────────────────┐
-│    Executor     │
-│  (Lighter.xyz)  │
-└─────────────────┘
+┌─────────────────────┐
+│   UTBot-RSI-15m     │
+│   (UT Bot + RSI)    │
+└──────────┬──────────┘
+           ▼
+┌─────────────────────┐
+│        Risk         │
+│   (Position Size)   │
+└──────────┬──────────┘
+           ▼
+┌─────────────────────┐
+│      Executor       │
+│    (Lighter.xyz)    │
+└─────────────────────┘
 ```
 
 ## Agent Roles
 
 | Agent | Role | Responsibility |
 |-------|------|----------------|
-| **Fahad15** | Strategy | UT Bot + RSI signal generation on 15m candles |
+| **UTBot-RSI-15m** | Strategy | UT Bot + RSI signal generation on 15m candles |
 | **Risk** | Position Sizing | Max drawdown, stop-losses, portfolio heat |
 | **Executor** | Trade Execution | Lighter.xyz API, order management |
 
@@ -63,7 +63,7 @@ The Desk is an autonomous AI trading system that uses the **fahad15 strategy** (
 the-desk/
 ├── agents/
 │   ├── base.ts          # Base agent class + MessageBus
-│   ├── fahad15.ts       # UT Bot + RSI strategy
+│   ├── utbot-rsi-15m.ts # UT Bot + RSI strategy
 │   ├── risk.ts          # Position sizing
 │   ├── executor.ts      # Trade execution
 │   └── index.ts         # Main orchestrator

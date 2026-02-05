@@ -1,14 +1,14 @@
 /**
- * 15fahad Strategy
+ * UTBot-RSI-15m Strategy
  * 
  * 15-minute candle strategy using:
  * - UT Bot (ATR trailing stop) for entry signals
- * - RSI for oversold/overbought + divergence
+ * - RSI for oversold/overbought confirmation
  * 
- * Simple rules:
- * - BUY: UT Bot says buy + RSI < 35
- * - SELL: UT Bot says sell + RSI > 65
- * - STOP: UT Bot reverses
+ * Rules:
+ * - LONG: UT Bot BUY + RSI < 35 (oversold)
+ * - SHORT: UT Bot SELL + RSI > 65 (overbought)
+ * - EXIT: UT Bot reverses
  */
 
 import { BaseAgent } from './base.js';
@@ -28,7 +28,7 @@ interface UTBotState {
   stopPrice: number;
 }
 
-export class Fahad15Agent extends BaseAgent {
+export class UTBotRSI15mAgent extends BaseAgent {
   private candles: Map<string, Candle[]> = new Map();
   private readonly assets = ['BTC', 'ETH', 'SOL'];
   private readonly candleLimit = 50; // Keep last 50 candles
@@ -47,13 +47,13 @@ export class Fahad15Agent extends BaseAgent {
   private lastSignal: Map<string, string> = new Map();
 
   constructor() {
-    super('fahad15', {
+    super('utbot-rsi-15m', {
       interval: 60000, // Check every minute (for 15min candles)
     });
   }
 
   async init(): Promise<void> {
-    this.log('🚀 15fahad Strategy starting');
+    this.log('🚀 UTBot-RSI-15m Strategy starting');
     this.log(`Assets: ${this.assets.join(', ')}`);
     this.log(`Timeframe: 15 minutes`);
     this.log(`UT Bot: ATR(${this.atrPeriod}), Key(${this.keyValue})`);
@@ -131,7 +131,7 @@ export class Fahad15Agent extends BaseAgent {
       if (idea) {
         this.log(`📊 Trade idea: ${idea.direction.toUpperCase()} ${asset}`);
         this.addSignal({
-          source: 'Fahad15',
+          source: 'UTBot-RSI-15m',
           asset,
           type: 'trade_signal',
           message: `${idea.direction.toUpperCase()} - RSI: ${currentRSI.toFixed(1)}`,
@@ -274,11 +274,11 @@ export class Fahad15Agent extends BaseAgent {
     return {
       id: randomUUID(),
       timestamp: new Date(),
-      source: 'fahad15',
+      source: 'utbot-rsi-15m',
       asset,
       direction,
       confidence: this.calculateConfidence(rsi, direction),
-      reasoning: `15fahad: UT Bot ${direction === 'long' ? 'BUY' : 'SELL'} signal with RSI at ${rsi.toFixed(1)}`,
+      reasoning: `UTBot-RSI-15m: UT Bot ${direction === 'long' ? 'BUY' : 'SELL'} signal with RSI at ${rsi.toFixed(1)}`,
       timeframe: '15m',
       stopLoss: stopPrice,
       entryPrice: price,

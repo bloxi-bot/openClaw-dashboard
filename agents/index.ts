@@ -14,7 +14,7 @@ process.on("uncaughtException", (err) => {
 import { BaseAgent, MessageBus } from './base.js';
 import { RiskAgent } from './risk.js';
 import { ExecutorAgent } from './executor.js';
-import { Fahad15Agent } from './fahad15.js';
+import { UTBotRSI15mAgent } from './utbot-rsi-15m.js';
 import { getLighterClient } from '../lib/lighter.js';
 import { config } from 'dotenv';
 
@@ -43,10 +43,10 @@ export class TheDesk {
       console.log('[LIGHTER] Skipping Lighter init:', (e as Error).message);
     }
     
-    // Create agents - fahad15 strategy with risk management and execution
+    // Create agents - UTBot-RSI-15m strategy with risk management and execution
     const startingCapital = deskConfig?.startingCapital || parseFloat(process.env.STARTING_CAPITAL || "1000");
     
-    this.agents.set('fahad15', new Fahad15Agent());
+    this.agents.set('utbot-rsi-15m', new UTBotRSI15mAgent());
     this.agents.set('risk', new RiskAgent(startingCapital));
     this.agents.set('executor', new ExecutorAgent());
     
@@ -151,4 +151,4 @@ async function main(): Promise<void> {
 // Run if executed directly
 main().catch(console.error);
 
-export { Fahad15Agent, RiskAgent, ExecutorAgent };
+export { UTBotRSI15mAgent, RiskAgent, ExecutorAgent };
