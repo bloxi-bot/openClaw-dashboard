@@ -1,70 +1,61 @@
 # The Desk
 
-> AI Crypto Trading Desk - Autonomous agent team for Hyperliquid trading
+> AI Crypto Trading Desk - Autonomous trading on [Lighter.xyz](https://lighter.xyz)
 
 ## Overview
 
-The Desk is an autonomous AI trading system that uses a team of specialized agents to analyze markets, generate trade ideas, manage risk, and execute orders on [Hyperliquid](https://hyperliquid.xyz).
+The Desk is an autonomous AI trading system that uses the **fahad15 strategy** (UT Bot + RSI on 15-minute candles) to trade perpetual futures on Lighter.xyz.
+
+## Strategy: fahad15
+
+15-minute candle strategy using:
+- **UT Bot** (ATR trailing stop) for entry signals
+- **RSI** for oversold/overbought confirmation
+
+### Rules
+| Condition | Action |
+|-----------|--------|
+| UT Bot BUY + RSI < 35 | **Long** entry |
+| UT Bot SELL + RSI > 65 | **Short** entry |
+| UT Bot reverses | Exit position |
+
+### Parameters
+| Parameter | Value |
+|-----------|-------|
+| Timeframe | 15 minutes |
+| ATR Period | 5 |
+| ATR Key | 1 |
+| RSI Period | 14 |
+| RSI Oversold | 35 |
+| RSI Overbought | 65 |
+| Assets | BTC, ETH, SOL |
 
 ## Architecture
 
 ```
-┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│  Sentinel   │     │    Quant    │     │    Scout    │
-│ (News/CT)   │     │ (Technicals)│     │ (On-chain)  │
-└──────┬──────┘     └──────┬──────┘     └──────┬──────┘
-       │                   │                   │
-       └───────────────────┼───────────────────┘
-                           ▼
-                  ┌─────────────────┐
-                  │   Strategist    │
-                  │ (Signal Fusion) │
-                  └────────┬────────┘
-                           ▼
-                  ┌─────────────────┐
-                  │      Risk       │
-                  │ (Position Size) │
-                  └────────┬────────┘
-                           ▼
-                  ┌─────────────────┐
-                  │    Executor     │
-                  │ (Hyperliquid)   │
-                  └─────────────────┘
+┌─────────────────┐
+│    Fahad15      │
+│  (UT Bot + RSI) │
+└────────┬────────┘
+         ▼
+┌─────────────────┐
+│      Risk       │
+│ (Position Size) │
+└────────┬────────┘
+         ▼
+┌─────────────────┐
+│    Executor     │
+│  (Lighter.xyz)  │
+└─────────────────┘
 ```
 
 ## Agent Roles
 
 | Agent | Role | Responsibility |
 |-------|------|----------------|
-| **Sentinel** | News & Sentiment | Monitors crypto twitter, news, announcements |
-| **Quant** | Market Analysis | Price action, technicals, funding rates |
-| **Scout** | On-chain Intel | Whale moves, liquidity changes, mempool |
-| **Strategist** | Signal Synthesis | Combines inputs → trade ideas with confidence |
+| **Fahad15** | Strategy | UT Bot + RSI signal generation on 15m candles |
 | **Risk** | Position Sizing | Max drawdown, stop-losses, portfolio heat |
-| **Executor** | Trade Execution | Hyperliquid API, order management |
-
-## Trading Parameters
-
-| Parameter | Value | Description |
-|-----------|-------|-------------|
-| `minConfidence` | 55% | Minimum confidence for trade execution |
-| `signalTTL` | 5 min | Signal validity window (tight for volatile markets) |
-| `minSignal` | 25 | Minimum signal strength threshold |
-| `MAX_POSITION_SIZE` | 10% | Max portfolio allocation per position |
-| `MAX_DRAWDOWN` | 20% | Hard stop on account drawdown |
-
-## Reliability Features
-
-### Circuit Breaker
-The Hyperliquid client includes automatic protection against API failures:
-- **Threshold:** 5 consecutive failures triggers circuit open
-- **Cooldown:** 60 seconds before retry
-- **Backoff:** Exponential retry delay (1s, 2s, 4s...)
-
-### Error Handling
-- Graceful degradation on API timeouts
-- Automatic reconnection on WebSocket drops
-- Position state recovery on restart
+| **Executor** | Trade Execution | Lighter.xyz API, order management |
 
 ## Project Structure
 
@@ -72,16 +63,13 @@ The Hyperliquid client includes automatic protection against API failures:
 the-desk/
 ├── agents/
 │   ├── base.ts          # Base agent class + MessageBus
-│   ├── sentinel.ts      # News/sentiment monitoring
-│   ├── quant.ts         # Market analysis
-│   ├── scout.ts         # On-chain intelligence
-│   ├── strategist.ts    # Signal synthesis
+│   ├── fahad15.ts       # UT Bot + RSI strategy
 │   ├── risk.ts          # Position sizing
 │   ├── executor.ts      # Trade execution
 │   └── index.ts         # Main orchestrator
 ├── lib/
 │   ├── types.ts         # Core type definitions
-│   ├── hyperliquid.ts   # Hyperliquid API client (with circuit breaker)
+│   ├── lighter.ts       # Lighter.xyz API client
 │   └── server.ts        # WebSocket API server
 ├── dashboard/           # Next.js trading UI
 ├── scripts/             # Utility scripts
@@ -108,21 +96,16 @@ cp .env.example .env
 Edit `.env`:
 
 ```env
-# Hyperliquid
-HYPERLIQUID_PRIVATE_KEY=your_wallet_private_key
-HYPERLIQUID_WALLET_ADDRESS=your_wallet_address
-HYPERLIQUID_TESTNET=true
+# Lighter.xyz
+LIGHTER_PRIVATE_KEY=your_wallet_private_key
+LIGHTER_API_KEY_PRIVATE_KEY=your_api_key_private_key
+LIGHTER_API_KEY_INDEX=your_api_key_index
+LIGHTER_ACCOUNT_INDEX=your_account_index
+LIGHTER_TESTNET=false
 
 # Risk Parameters
 MAX_DRAWDOWN_PERCENT=20
 STARTING_CAPITAL=1000
-
-# Trading Configuration
-WATCHLIST=BTC,ETH,SOL
-
-# Data Sources (optional)
-COINGECKO_API_KEY=
-TWITTER_BEARER_TOKEN=
 
 # Dashboard
 NEXT_PUBLIC_API_URL=http://localhost:3001
@@ -156,44 +139,22 @@ npx tsx watch agents/index.ts
 cd dashboard && npm run dev
 ```
 
-### Testing Scripts
-
-```bash
-npx tsx scripts/check-balance.ts   # Check wallet balance
-npx tsx scripts/test-api.ts        # Test API connection
-npx tsx scripts/check-assets.ts    # List available assets
-```
-
 ## API Server
 
-The agents expose a WebSocket API on port 3001:
+The agents expose a REST + WebSocket API on port 3001:
 
-```typescript
-const ws = new WebSocket('ws://localhost:3001');
+```bash
+# REST
+curl http://localhost:3001/status
 
-// Request status
-ws.send(JSON.stringify({ type: 'getStatus' }));
-
-// Request signals
-ws.send(JSON.stringify({ type: 'getSignals' }));
+# WebSocket
+wscat -c ws://localhost:3001
 ```
-
-## Testnet Setup
-
-**Important:** Hyperliquid testnet requires mainnet account activation first:
-1. Deposit $5+ USDC to mainnet (Arbitrum) using your wallet address
-2. Then claim testnet funds at https://app.hyperliquid-testnet.xyz/drip
-
-Other testnet considerations:
-- Limited market makers - orders may not fill
-- Use GTC (Good-Til-Canceled) limit orders
-- Slippage set to 0.05% for oracle bounds
 
 ## Security
 
 - Never commit `.env` or expose private keys
 - Private keys stored locally only
-- Start with testnet before mainnet
 - Use dedicated trading wallet (not your main wallet)
 
 ## License
