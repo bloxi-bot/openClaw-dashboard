@@ -1,128 +1,84 @@
-# Handoff: UT Bot Strategy - Bug Fixes and True Performance
+# Handoff: UT Bot Live Trading
 
 **Date:** 2026-02-05
-**Session:** Trade counter fix + backtest accuracy improvements
+**Status:** 🟢 LIVE TRADING ACTIVE
 
-## Summary
+## Current State
 
-Fixed critical bugs in trade execution and backtest metrics. The original +245% return was misleading due to a bug where reversal trades weren't being closed properly. True strategy performance is -8.63%.
+**Bot is running** with pure UT Bot signal following on Lighter.xyz mainnet.
 
-## Bug Fixes
-
-### 1. Trade Counter Bug (FIXED)
-**File:** `agents/executor.ts`
-
-The executor's `closePosition()` method relied on internal `activeTrades` tracking which could get out of sync with actual positions. Now uses `client.closePosition()` directly.
-
-```typescript
-// Before: searched internal activeTrades map (could miss positions)
-// After: calls client.closePosition(asset) directly
+```
+Wallet: 0xb7963a9cC553bF1c8D81f8726556786B19e75297
+Equity: ~$421.81
+Positions: 1 open
 ```
 
-### 2. MockLighterClient Interface (FIXED)
-**File:** `backtest/core/MockLighterClient.ts`
+## Strategy Settings
 
-Made `closePosition()` return same type as real client for compatibility:
-```typescript
-closePosition(asset: string): { orderId: string; status: string } | null
-```
+| Setting | Value |
+|---------|-------|
+| Strategy | Pure UT Bot (no RSI filter) |
+| Assets | BTC, ETH, SOL |
+| Timeframe | 15 minutes |
+| Max Position | $100 (fixed) |
+| Stop Loss | 25% |
+| Take Profit | 50% (2:1 R:R) |
+| Max Drawdown | 30% hard stop |
 
-### 3. RSI Filter Re-enabled
-**File:** `agents/utbot-rsi-15m.ts`
+## Backtest Performance
 
-Re-enabled RSI confirmation to reduce whipsaw trades:
-- LONG: UT Bot BUY + RSI < 35 (oversold)
-- SHORT: UT Bot SELL + RSI > 65 (overbought)
-
-### 4. Backtest End Position Closing
-**File:** `backtest/core/BacktestEngine.ts`
-
-Added logic to close all open positions at end of backtest for accurate metrics.
-
-## Backtest Results (Corrected)
-
-| Metric | Previous (Bug) | Corrected |
-|--------|----------------|-----------|
-| Period | Oct-Dec 2024 | Oct-Dec 2024 |
-| Starting Capital | $100,000 | $100,000 |
-| Final Equity | $345,912.69 | $91,367.94 |
-| Total Return | +245.91% | **-8.63%** |
-| Max Drawdown | 27.07% | 46.87% |
-| Total Trades | 0 (bug) | 19 |
-| Win Rate | N/A | 52.63% |
-| Profit Factor | N/A | 0.66 |
-
-### Why the Difference?
-
-The original backtest showed +245% because:
-1. Reversal trades weren't being closed (executor bug)
-2. Strategy essentially became buy-and-hold
-3. Oct-Dec 2024 was a bull market (BTC: $62k → $96k)
-
-With proper trade execution:
-1. Positions close and re-open on reversals
-2. Each reversal incurs transaction costs
-3. Shorting during a bull market loses money
-
-### Per-Asset Performance
-
-| Asset | Trades | Win Rate | P&L |
-|-------|--------|----------|-----|
-| BTC | 7 | 42.86% | -$6,474 |
-| SOL | 3 | 66.67% | +$3,203 |
-| ETH | 9 | 55.56% | -$4,985 |
-
-## Configuration
-
-Current settings in `agents/utbot-rsi-15m.ts`:
-```typescript
-private readonly atrPeriod = 10;    // TradingView default
-private readonly keyValue = 1;       // Sensitivity multiplier
-private readonly rsiPeriod = 14;
-private readonly rsiOversold = 35;   // Entry filter for longs
-private readonly rsiOverbought = 65; // Entry filter for shorts
-```
-
-Risk settings in `agents/risk.ts`:
-```typescript
-maxDrawdownPercent: 20,  // Emergency close at 100% (5x for backtest)
-maxPositionPercent: 50,
-```
-
-## Known Issues
-
-1. **Slack timeout errors** - Slack reporter times out during backtest (doesn't affect results)
-2. **Strategy underperforms in trending markets** - Needs optimization for different market conditions
-
-## Recommendations
-
-1. **Test Different Time Periods** - Try bear market or ranging periods where mean-reversion works better
-2. **Tune RSI Thresholds** - Try 30/70 instead of 35/65 for fewer but higher-quality signals
-3. **Add Trend Filter** - Only trade with the trend (e.g., EMA crossover) instead of counter-trend
-4. **Consider Long-Only Mode** - In bull markets, disable shorting
+| Period | Return | Trades | Profit Factor |
+|--------|--------|--------|---------------|
+| Oct-Dec 2024 | +134.98% | 1,340 | 2.88 |
+| Nov 2025-Feb 2026 | +183.78% | 1,914 | 2.87 |
 
 ## Commands
 
 ```bash
-# Run backtest
-npm run backtest
+# Monitor logs
+tail -f logs/agents.log
 
-# Start live trading
-./start.sh
+# Dashboard
+open http://localhost:3000
 
 # Stop trading
 ./stop.sh
+
+# Start trading
+./start.sh
+
+# Run backtest
+npm run backtest
 ```
 
-## Files Changed
+## Files Changed This Session
 
 - `agents/executor.ts` - Fixed closePosition to use client directly
-- `agents/risk.ts` - Adjusted drawdown threshold
-- `agents/utbot-rsi-15m.ts` - Re-enabled RSI filter
-- `backtest/core/BacktestEngine.ts` - Close positions at end
+- `agents/risk.ts` - $100 fixed position size, 25% stop loss, 30% max DD
+- `agents/utbot-rsi-15m.ts` - Pure UT Bot signals (no RSI filter)
+- `backtest/core/BacktestEngine.ts` - Close positions at end of backtest
 - `backtest/core/MockLighterClient.ts` - Fixed closePosition return type
+- `backtest/examples/simple-backtest.ts` - Updated to recent period
 
-## Git Status
+## Key Fixes This Session
 
-Branch: `main`
-Changes: Uncommitted (ready to commit)
+1. **Trade counter bug** - Executor now properly closes positions on reversals
+2. **Position sizing** - Fixed $100 max instead of percentage-based
+3. **RSI filter removed** - Pure UT Bot performs better (+183% vs +58%)
+4. **Backtest accuracy** - Closes all positions at end for accurate metrics
+
+## Git Log
+
+```
+162558a Fix position sizing: $100 fixed max, 25% stop loss
+d2ffe8a Pure UT Bot strategy - no RSI filters
+ae769e0 Configure for live trading: $100 max position, 25% stop loss
+1ce6d91 Fix trade execution and backtest accuracy
+```
+
+## Next Steps (Optional)
+
+1. Monitor live performance for a few days
+2. Test in different market conditions (sideways, bear)
+3. Consider adding trend filter (EMA) if drawdown is too high
+4. Tune ATR period or key multiplier if signals are too frequent/rare
