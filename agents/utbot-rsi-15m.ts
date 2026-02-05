@@ -125,34 +125,27 @@ export class UTBotRSI15mAgent extends BaseAgent {
     const prevState = this.utBotState.get(asset)!;
     const lastSig = this.lastSignal.get(asset)!;
     
-    // Check for signal change
+    // Log on signal change
     if (utSignal.signal !== prevState.signal && utSignal.signal !== 'none') {
       this.log(`[${asset}] UT Bot: ${utSignal.signal.toUpperCase()} @ $${currentPrice.toFixed(2)}, RSI: ${currentRSI.toFixed(1)}`);
-      
-      // Generate trade idea if conditions met
-      let idea: TradeIdea | null = null;
-      
-      if (utSignal.signal === 'buy' && currentRSI < this.rsiOversold && lastSig !== 'buy') {
-        idea = this.createTradeIdea(asset, 'long', currentPrice, currentRSI, utSignal.stopPrice);
-      } else if (utSignal.signal === 'sell' && currentRSI > this.rsiOverbought && lastSig !== 'sell') {
-        idea = this.createTradeIdea(asset, 'short', currentPrice, currentRSI, utSignal.stopPrice);
-      }
-      
-      if (idea) {
-        this.log(`📊 Trade idea: ${idea.direction.toUpperCase()} ${asset}`);
-
-        // Note: addSignal method doesn't exist in BaseAgent, skipping
-        // this.addSignal({
-        //   source: 'UTBot-RSI-15m',
-        //   asset,
-        //   type: 'trade_signal',
-        //   message: `${idea.direction.toUpperCase()} - RSI: ${currentRSI.toFixed(1)}`,
-        // });
-
-        // Send to risk for approval
-        this.send('risk', 'risk_check', { idea });
-        this.lastSignal.set(asset, utSignal.signal);
-      }
+    }
+    
+    // Check for trade conditions on EVERY tick (not just signal change)
+    let idea: TradeIdea | null = null;
+    
+    if (utSignal.signal === 'buy' && currentRSI < this.rsiOversold && lastSig !== 'buy') {
+      this.log(`[${asset}] 🎯 ENTRY: BUY + RSI ${currentRSI.toFixed(1)} < ${this.rsiOversold}`);
+      idea = this.createTradeIdea(asset, 'long', currentPrice, currentRSI, utSignal.stopPrice);
+    } else if (utSignal.signal === 'sell' && currentRSI > this.rsiOverbought && lastSig !== 'sell') {
+      this.log(`[${asset}] 🎯 ENTRY: SELL + RSI ${currentRSI.toFixed(1)} > ${this.rsiOverbought}`);
+      idea = this.createTradeIdea(asset, 'short', currentPrice, currentRSI, utSignal.stopPrice);
+    }
+    
+    if (idea) {
+      this.log(`📊 Trade idea: ${idea.direction.toUpperCase()} ${asset}`);
+      // Send to risk for approval
+      this.send('risk', 'risk_check', { idea });
+      this.lastSignal.set(asset, utSignal.signal);
     }
     
     this.utBotState.set(asset, utSignal);
