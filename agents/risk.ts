@@ -164,7 +164,21 @@ export class RiskAgent extends BaseAgent {
     // Check if already in this asset
     const existingPosition = this.portfolio.positions.find(p => p.asset === idea.asset);
     if (existingPosition) {
-      return this.reject(idea.id, `Already have position in ${idea.asset}`);
+      // For UT Bot: if signal reverses (opposite direction), close existing position first
+      const isReversal = (existingPosition.side === 'long' && idea.direction === 'short') ||
+                         (existingPosition.side === 'short' && idea.direction === 'long');
+      if (isReversal) {
+        this.log(`🔄 Signal reversal: closing ${existingPosition.side} ${idea.asset} to open ${idea.direction}`);
+        this.send('executor', 'execute', {
+          action: 'close_position',
+          asset: idea.asset,
+          reason: 'UT Bot signal reversal'
+        });
+        // Allow the new position to open after close
+      } else {
+        // Same direction - reject duplicate entry
+        return this.reject(idea.id, `Already have ${existingPosition.side} position in ${idea.asset}`);
+      }
     }
     
     // Calculate current exposure

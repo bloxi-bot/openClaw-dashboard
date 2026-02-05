@@ -33,8 +33,8 @@ export class UTBotRSI15mAgent extends BaseAgent {
   private readonly assets = ['BTC', 'ETH', 'SOL'];
   private readonly candleLimit = 50; // Keep last 50 candles
 
-  // UT Bot settings
-  private readonly atrPeriod = 5;
+  // UT Bot settings (TradingView defaults: Key=1, ATR=10)
+  private readonly atrPeriod = 10;
   private readonly keyValue = 1;
 
   // RSI settings
@@ -106,8 +106,9 @@ export class UTBotRSI15mAgent extends BaseAgent {
     }
     this.candles.set(asset, history);
     
-    // Need enough data
-    if (history.length < this.rsiPeriod + 5) {
+    // Need enough data for RSI(14) and ATR(5) to stabilize
+    const minBars = Math.max(this.rsiPeriod, this.atrPeriod) + 10;
+    if (history.length < minBars) {
       return;
     }
     
@@ -118,7 +119,7 @@ export class UTBotRSI15mAgent extends BaseAgent {
     
     const atr = this.calculateATR(highs, lows, closes, this.atrPeriod);
     const rsi = this.calculateRSI(closes, this.rsiPeriod);
-    const utSignal = this.calculateUTBot(closes, atr);
+    const utSignal = this.calculateUTBot(asset, closes, atr);
     
     const currentPrice = closes[closes.length - 1];
     const currentRSI = rsi[rsi.length - 1];
@@ -127,17 +128,17 @@ export class UTBotRSI15mAgent extends BaseAgent {
     
     // Log on signal change
     if (utSignal.signal !== prevState.signal && utSignal.signal !== 'none') {
-      this.log(`[${asset}] UT Bot: ${utSignal.signal.toUpperCase()} @ $${currentPrice.toFixed(2)}, RSI: ${currentRSI.toFixed(1)}`);
+      this.log(`[${asset}] UT Bot: ${utSignal.signal.toUpperCase()} @ $${currentPrice.toFixed(2)}, RSI: ${currentRSI.toFixed(1)}, Stop: $${utSignal.stopPrice.toFixed(2)}, ATR: $${atr[atr.length-1]?.toFixed(2) || '?'}`);
     }
     
-    // Check for trade conditions on EVERY tick (not just signal change)
+    // Check for trade conditions - UT Bot signal only (RSI filter removed)
     let idea: TradeIdea | null = null;
-    
-    if (utSignal.signal === 'buy' && currentRSI < this.rsiOversold && lastSig !== 'buy') {
-      this.log(`[${asset}] 🎯 ENTRY: BUY + RSI ${currentRSI.toFixed(1)} < ${this.rsiOversold}`);
+
+    if (utSignal.signal === 'buy' && lastSig !== 'buy') {
+      this.log(`[${asset}] 🎯 ENTRY: BUY signal, RSI ${currentRSI.toFixed(1)}`);
       idea = this.createTradeIdea(asset, 'long', currentPrice, currentRSI, utSignal.stopPrice);
-    } else if (utSignal.signal === 'sell' && currentRSI > this.rsiOverbought && lastSig !== 'sell') {
-      this.log(`[${asset}] 🎯 ENTRY: SELL + RSI ${currentRSI.toFixed(1)} > ${this.rsiOverbought}`);
+    } else if (utSignal.signal === 'sell' && lastSig !== 'sell') {
+      this.log(`[${asset}] 🎯 ENTRY: SELL signal, RSI ${currentRSI.toFixed(1)}`);
       idea = this.createTradeIdea(asset, 'short', currentPrice, currentRSI, utSignal.stopPrice);
     }
     
@@ -181,27 +182,32 @@ export class UTBotRSI15mAgent extends BaseAgent {
 
   private calculateATR(highs: number[], lows: number[], closes: number[], period: number): number[] {
     const tr: number[] = [];
-    
+
     for (let i = 1; i < closes.length; i++) {
       const hl = highs[i] - lows[i];
       const hc = Math.abs(highs[i] - closes[i - 1]);
       const lc = Math.abs(lows[i] - closes[i - 1]);
       tr.push(Math.max(hl, hc, lc));
     }
-    
+
     const atr: number[] = [];
+
+    // Wilder's smoothing (RMA) - same as TradingView
+    // First ATR is SMA of first `period` TR values
+    if (tr.length < period) return [];
+
     let sum = 0;
-    
-    for (let i = 0; i < tr.length; i++) {
-      if (i < period) {
-        sum += tr[i];
-        atr.push(sum / (i + 1));
-      } else {
-        const newAtr = (atr[i - 1] * (period - 1) + tr[i]) / period;
-        atr.push(newAtr);
-      }
+    for (let i = 0; i < period; i++) {
+      sum += tr[i];
     }
-    
+    atr.push(sum / period);
+
+    // Subsequent ATR uses Wilder's smoothing: ATR = (prevATR * (period-1) + TR) / period
+    for (let i = period; i < tr.length; i++) {
+      const newAtr = (atr[atr.length - 1] * (period - 1) + tr[i]) / period;
+      atr.push(newAtr);
+    }
+
     return atr;
   }
 
@@ -235,43 +241,53 @@ export class UTBotRSI15mAgent extends BaseAgent {
     return rsi;
   }
 
-  private calculateUTBot(closes: number[], atr: number[]): UTBotState {
-    if (atr.length < 2) return { signal: 'none', stopPrice: 0 };
-    
+  private calculateUTBot(asset: string, closes: number[], atr: number[]): UTBotState {
+    if (atr.length < 2 || closes.length < 2) return { signal: 'none', stopPrice: 0 };
+
     const currentClose = closes[closes.length - 1];
     const prevClose = closes[closes.length - 2];
     const currentATR = atr[atr.length - 1];
-    
-    const atrStop = currentATR * this.keyValue;
-    
-    // Simple UT Bot logic
-    const prevState = this.utBotState.get('BTC') || { signal: 'none', stopPrice: 0 };
-    let stopPrice = prevState.stopPrice;
-    let signal: 'buy' | 'sell' | 'none' = prevState.signal;
-    
-    if (signal === 'buy' || signal === 'none') {
-      const newStop = currentClose - atrStop;
-      stopPrice = Math.max(stopPrice, newStop);
-      
-      if (currentClose < stopPrice) {
-        signal = 'sell';
-        stopPrice = currentClose + atrStop;
-      } else {
-        signal = 'buy';
-      }
+    const nLoss = currentATR * this.keyValue;
+
+    // Get previous state for THIS asset
+    const prevState = this.utBotState.get(asset) || { signal: 'none', stopPrice: 0 };
+    const prevStop = prevState.stopPrice || currentClose - nLoss;
+
+    // Calculate new trailing stop (matches TradingView Pine Script exactly)
+    let xATRTrailingStop: number;
+
+    if (currentClose > prevStop && prevClose > prevStop) {
+      // Price trending up - trail stop upward
+      xATRTrailingStop = Math.max(prevStop, currentClose - nLoss);
+    } else if (currentClose < prevStop && prevClose < prevStop) {
+      // Price trending down - trail stop downward
+      xATRTrailingStop = Math.min(prevStop, currentClose + nLoss);
+    } else if (currentClose > prevStop) {
+      // Crossed above - reset stop below price
+      xATRTrailingStop = currentClose - nLoss;
     } else {
-      const newStop = currentClose + atrStop;
-      stopPrice = Math.min(stopPrice, newStop);
-      
-      if (currentClose > stopPrice) {
-        signal = 'buy';
-        stopPrice = currentClose - atrStop;
-      } else {
-        signal = 'sell';
-      }
+      // Crossed below - reset stop above price
+      xATRTrailingStop = currentClose + nLoss;
     }
-    
-    return { signal, stopPrice };
+
+    // Detect CROSSOVER (matches TradingView's ta.crossover behavior)
+    // Buy: price crosses from below stop to above stop
+    // Sell: price crosses from above stop to below stop
+    let signal: 'buy' | 'sell' | 'none' = prevState.signal;
+
+    const wasBelow = prevClose <= prevStop;
+    const wasAbove = prevClose >= prevStop;
+    const isAbove = currentClose > xATRTrailingStop;
+    const isBelow = currentClose < xATRTrailingStop;
+
+    if (wasBelow && isAbove) {
+      signal = 'buy';  // Crossed UP through the stop
+    } else if (wasAbove && isBelow) {
+      signal = 'sell'; // Crossed DOWN through the stop
+    }
+    // Otherwise keep previous signal (no crossover)
+
+    return { signal, stopPrice: xATRTrailingStop };
   }
 
   private createTradeIdea(
