@@ -146,7 +146,7 @@ export class StrategistAgent extends BaseAgent {
       const idea: TradeIdea = {
         id: randomUUID(),
         timestamp: new Date(),
-        source: 'strategist:funding_arb',
+        source: 'strategist',
         asset: signal.asset,
         direction: signal.direction,
         confidence: signal.confidence,

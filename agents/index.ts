@@ -18,7 +18,8 @@ import { ScoutAgent } from './scout.js';
 import { StrategistAgent } from './strategist.js';
 import { RiskAgent } from './risk.js';
 import { ExecutorAgent } from './executor.js';
-import { getHyperliquidClient } from '../lib/hyperliquid.js';
+// import { Fahad15Agent } from './fahad15.js';
+import { getLighterClient } from '../lib/lighter.js';
 import { config } from 'dotenv';
 
 // Load environment variables
@@ -39,16 +40,15 @@ export class TheDesk {
   constructor(deskConfig?: DeskConfig) {
     this.messageBus = new MessageBus();
     
-    // Initialize Hyperliquid client
-    const privateKey = deskConfig?.privateKey || process.env.HYPERLIQUID_PRIVATE_KEY;
-    const testnet = deskConfig?.testnet ?? (process.env.HYPERLIQUID_TESTNET === 'true');
-    const vaultAddress = deskConfig?.vaultAddress || process.env.HYPERLIQUID_VAULT_ADDRESS;
-
-    getHyperliquidClient({ privateKey, testnet, vaultAddress });
+    // Initialize Lighter client (reads from LIGHTER_* env vars)
+    try {
+      getLighterClient();
+    } catch (e) {
+      console.log('[LIGHTER] Skipping Lighter init:', (e as Error).message);
+    }
     
     // Create agents
-    const startingCapital = deskConfig?.startingCapital || 
-      parseFloat(process.env.STARTING_CAPITAL || '1000');
+    const startingCapital = deskConfig?.startingCapital || parseFloat(process.env.STARTING_CAPITAL || "1000");
     
     this.agents.set('sentinel', new SentinelAgent());
     this.agents.set('quant', new QuantAgent());
@@ -56,6 +56,7 @@ export class TheDesk {
     this.agents.set('strategist', new StrategistAgent());
     this.agents.set('risk', new RiskAgent(startingCapital));
     this.agents.set('executor', new ExecutorAgent());
+    // this.agents.set('fahad15', new Fahad15Agent());
     
     // Connect all agents to message bus
     for (const agent of this.agents.values()) {

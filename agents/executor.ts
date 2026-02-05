@@ -1,12 +1,12 @@
 /**
  * Executor Agent
- * Executes approved trades on Hyperliquid
+ * Executes approved trades on Lighter
  * Manages orders, stop losses, and take profits
  */
 
 import { BaseAgent } from './base.js';
 import { TradeIdea, Position, AgentMessage } from '../lib/types.js';
-import { getHyperliquidClient, HyperliquidClient } from '../lib/hyperliquid.js';
+import { getLighterClient, LighterClient } from '../lib/lighter.js';
 import { getSlackReporter } from '../lib/slack-reporter.js';
 
 interface ActiveTrade {
@@ -34,7 +34,7 @@ interface ExecutePayload {
 }
 
 export class ExecutorAgent extends BaseAgent {
-  private client: HyperliquidClient;
+  private client: LighterClient;
   private activeTrades: Map<string, ActiveTrade> = new Map();
   private tradeHistory: ActiveTrade[] = [];
   private readonly maxHistorySize = 100;
@@ -44,7 +44,7 @@ export class ExecutorAgent extends BaseAgent {
       interval: 15000, // Check orders every 15 seconds
     });
     
-    this.client = getHyperliquidClient();
+    this.client = getLighterClient();
   }
 
   async init(): Promise<void> {
@@ -366,10 +366,10 @@ export class ExecutorAgent extends BaseAgent {
     try {
       // Cancel existing orders
       if (trade.stopLossOrderId) {
-        await this.client.cancelOrder(asset, parseInt(trade.stopLossOrderId));
+        await this.client.cancelOrder(trade.stopLossOrderId);
       }
       if (trade.takeProfitOrderId) {
-        await this.client.cancelOrder(asset, parseInt(trade.takeProfitOrderId));
+        await this.client.cancelOrder(trade.takeProfitOrderId);
       }
       
       // Close position

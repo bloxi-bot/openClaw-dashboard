@@ -6,7 +6,7 @@
 
 import { BaseAgent } from './base.js';
 import { TradeIdea, RiskAssessment, PortfolioState, AgentMessage } from '../lib/types.js';
-import { getHyperliquidClient } from '../lib/hyperliquid.js';
+import { getLighterClient } from '../lib/lighter.js';
 import { getSlackReporter } from '../lib/slack-reporter.js';
 
 interface RiskConfig {
@@ -96,7 +96,7 @@ export class RiskAgent extends BaseAgent {
 
   private async updatePortfolio(): Promise<void> {
     try {
-      const client = getHyperliquidClient();
+      const client = getLighterClient();
       // Use vault address (main wallet) when using API wallet
       const address = client.getVaultAddress() || client.getAddress();
 

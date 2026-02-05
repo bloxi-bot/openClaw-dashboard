@@ -6,7 +6,7 @@
 
 import { BaseAgent } from './base.js';
 import { MarketData, AgentMessage } from '../lib/types.js';
-import { getHyperliquidClient } from '../lib/hyperliquid.js';
+import { getLighterClient } from '../lib/lighter.js';
 
 interface MarketSignal {
   asset: string;
@@ -67,7 +67,7 @@ export class QuantAgent extends BaseAgent {
   }
 
   private async fetchAllMarkets(): Promise<void> {
-    const client = getHyperliquidClient();
+    const client = getLighterClient();
     
     try {
       // Fetch all markets in one API call
