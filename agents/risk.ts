@@ -38,11 +38,11 @@ export class RiskAgent extends BaseAgent {
     
     this.riskConfig = {
       maxDrawdownPercent: 20,
-      maxPositionPercent: 50,
-      maxTotalExposure: 50,
+      maxPositionPercent: 100,       // $100 max per position (full capital)
+      maxTotalExposure: 100,
       minRiskRewardRatio: 2,
-      defaultStopLossPercent: 3,
-      defaultTakeProfitPercent: 6,
+      defaultStopLossPercent: 25,    // 25% stop loss
+      defaultTakeProfitPercent: 50,  // 50% TP (2:1 R:R)
       maxConcurrentPositions: 5,
     };
   }
@@ -88,10 +88,9 @@ export class RiskAgent extends BaseAgent {
     const drawdown = ((this.highWaterMark - this.portfolio.equity) / this.highWaterMark) * 100;
 
     // Check drawdown limit (only if we've actually traded)
-    // Use 5x threshold for backtesting to avoid false triggers during position reversals
-    // (transient equity drops can occur when closing and opening positions)
-    // In production, this should be lower (e.g., 1.5x)
-    const effectiveMaxDrawdown = this.riskConfig.maxDrawdownPercent * 5;
+    // Use 1.5x threshold to allow for transient equity drops during position reversals
+    // but still protect capital (20% * 1.5 = 30% hard stop)
+    const effectiveMaxDrawdown = this.riskConfig.maxDrawdownPercent * 1.5;
     if (drawdown >= effectiveMaxDrawdown && !this.tradingPaused && this.highWaterMark > this.startingCapital * 0.5) {
       this.pauseTrading(`Max drawdown hit: ${drawdown.toFixed(1)}%`);
 
