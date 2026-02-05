@@ -8,8 +8,8 @@ import { writeFile } from 'fs/promises';
 async function main() {
   // Configure backtest
   const config: BacktestConfig = {
-    startDate: new Date('2024-10-01'),
-    endDate: new Date('2024-12-01'),
+    startDate: new Date('2025-11-01'),
+    endDate: new Date('2026-02-01'),
     assets: ['BTC', 'ETH', 'SOL'],
     interval: '15m',
     startingCapital: 100000,  // $100k starting capital
