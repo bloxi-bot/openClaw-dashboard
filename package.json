@@ -10,6 +10,7 @@
     "dashboard": "cd dashboard && npm run dev",
     "all": "concurrently \"npm run dev\" \"npm run dashboard\"",
     "balance": "tsx scripts/check-balance.ts",
+    "backtest": "tsx backtest/examples/simple-backtest.ts",
     "test": "vitest"
   },
   "dependencies": {

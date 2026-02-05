@@ -118,6 +118,9 @@ export abstract class BaseAgent {
   }
 
   protected sleep(ms: number): Promise<void> {
+    if (process.env.BACKTEST_MODE === 'true') {
+      return Promise.resolve(); // No-op in backtest
+    }
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 }
@@ -129,6 +132,8 @@ export class MessageBus {
   private subscribers: Map<AgentType | 'all', ((msg: AgentMessage) => void)[]> = new Map();
   private recentSignals: Array<{ source: string; asset: string; type: string; message: string; timestamp: Date }> = [];
   private readonly maxSignals = 50;
+  private messageQueue: AgentMessage[] = [];
+  private processing = false;
 
   subscribe(agent: AgentType, handler: (msg: AgentMessage) => void): void {
     // Subscribe to direct messages
@@ -161,10 +166,69 @@ export class MessageBus {
       }
     }
 
-    const handlers = this.subscribers.get(message.to) || [];
-    for (const handler of handlers) {
-      handler(message);
+    const isBacktest = process.env.BACKTEST_MODE === 'true';
+
+    // In backtest mode, queue messages for batch processing
+    if (isBacktest) {
+      this.messageQueue.push(message);
+    } else {
+      // In live mode, deliver immediately
+      const handlers = this.subscribers.get(message.to) || [];
+      for (const handler of handlers) {
+        handler(message);
+      }
     }
+  }
+
+  /**
+   * Process all queued messages (for backtest mode)
+   * Continues processing until no new messages are generated
+   */
+  async processQueue(): Promise<void> {
+    if (this.processing) return;
+    this.processing = true;
+
+    let iterations = 0;
+    const maxIterations = 10; // Prevent infinite loops
+
+    while (this.messageQueue.length > 0 && iterations < maxIterations) {
+      const batch = [...this.messageQueue];
+      this.messageQueue = [];
+
+      for (const message of batch) {
+        const handlers = this.subscribers.get(message.to) || [];
+
+        for (const handler of handlers) {
+          try {
+            await handler(message);
+          } catch (error) {
+            console.error(`Error processing message from ${message.from} to ${message.to}:`, error);
+          }
+        }
+      }
+
+      iterations++;
+    }
+
+    if (iterations >= maxIterations) {
+      console.warn('[MessageBus] Max iterations reached, some messages may not have been processed');
+    }
+
+    this.processing = false;
+  }
+
+  /**
+   * Get number of queued messages
+   */
+  getQueueLength(): number {
+    return this.messageQueue.length;
+  }
+
+  /**
+   * Clear message queue
+   */
+  clearQueue(): void {
+    this.messageQueue = [];
   }
 
   getRecentSignals() {

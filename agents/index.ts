@@ -32,6 +32,7 @@ export class TheDesk {
   private agents: Map<string, BaseAgent> = new Map();
   private messageBus: MessageBus;
   private running = false;
+  private lighterClient?: any; // MockLighterClient in backtest mode
 
   constructor(deskConfig?: DeskConfig) {
     this.messageBus = new MessageBus();
@@ -112,6 +113,34 @@ export class TheDesk {
 
   getRecentSignals() {
     return this.messageBus.getRecentSignals();
+  }
+
+  /**
+   * Inject mock Lighter client for backtesting
+   */
+  setLighterClient(client: any): void {
+    this.lighterClient = client;
+  }
+
+  /**
+   * Get Lighter client (returns mock if set, otherwise real client)
+   */
+  getLighterClient(): any {
+    return this.lighterClient || getLighterClient();
+  }
+
+  /**
+   * Get message bus for external access
+   */
+  getMessageBus(): MessageBus {
+    return this.messageBus;
+  }
+
+  /**
+   * Get all agents
+   */
+  getAgents(): Map<string, BaseAgent> {
+    return this.agents;
   }
 }
 

@@ -26,12 +26,13 @@ export class RiskAgent extends BaseAgent {
   private startingCapital: number;
   private tradingPaused: boolean = false;
   private pauseReason: string = '';
+  private getClientFn?: () => any;
 
   constructor(startingCapital: number = 1000) {
     super('risk', {
       interval: 30000, // Check portfolio every 30 seconds
     });
-    
+
     this.startingCapital = startingCapital;
     this.highWaterMark = startingCapital;
     
@@ -46,15 +47,22 @@ export class RiskAgent extends BaseAgent {
     };
   }
 
+  /**
+   * Set function to get Lighter client (for backtest injection)
+   */
+  setClientGetter(fn: () => any): void {
+    this.getClientFn = fn;
+  }
+
   async init(): Promise<void> {
     this.log('Initializing risk management');
-    
+
     // Register handlers
     this.on('risk_check', this.handleRiskCheck.bind(this));
-    
+
     // Get initial portfolio state
     await this.updatePortfolio();
-    
+
     this.log(`Starting capital: $${this.startingCapital}`);
     this.log(`Max drawdown: ${this.riskConfig.maxDrawdownPercent}%`);
   }
@@ -96,7 +104,7 @@ export class RiskAgent extends BaseAgent {
 
   private async updatePortfolio(): Promise<void> {
     try {
-      const client = getLighterClient();
+      const client = this.getClientFn ? this.getClientFn() : getLighterClient();
       // Use vault address (main wallet) when using API wallet
       const address = client.getVaultAddress() || client.getAddress();
 
@@ -113,17 +121,23 @@ export class RiskAgent extends BaseAgent {
 
   private async handleRiskCheck(message: AgentMessage): Promise<void> {
     const { idea } = message.payload as { idea: TradeIdea };
-    
+
     const assessment = await this.assessTrade(idea);
-    
-    // Send decision back to strategist
-    this.send('strategist', 'risk_check', assessment);
-    
+
     if (assessment.approved) {
-      this.log(`Approved: ${idea.direction} ${idea.asset} | Size: $${assessment.positionSize.toFixed(2)}`);
+      this.log(`✅ Approved: ${idea.direction} ${idea.asset} | Size: $${assessment.positionSize.toFixed(2)}`);
       getSlackReporter().riskDecision(idea.asset, idea.direction, true, assessment.positionSize);
+
+      // Send approved trade to executor
+      this.send('executor', 'execute', {
+        idea,
+        riskParams: {
+          positionSize: assessment.positionSize,
+          adjustedStopLoss: assessment.adjustedStopLoss,
+        },
+      });
     } else {
-      this.log(`Rejected: ${idea.asset} | ${assessment.reason}`, 'warn');
+      this.log(`❌ Rejected: ${idea.asset} | ${assessment.reason}`, 'warn');
       getSlackReporter().riskDecision(idea.asset, idea.direction, false, undefined, assessment.reason);
     }
   }
@@ -167,26 +181,26 @@ export class RiskAgent extends BaseAgent {
     const maxPositionValue = this.portfolio.equity * (this.riskConfig.maxPositionPercent / 100);
     const confidenceMultiplier = Math.max(0.5, idea.confidence / 100); // Floor at 50% for small accounts
     const positionValue = maxPositionValue * confidenceMultiplier;
-    
+
     // Calculate stop loss
-    const stopLossPercent = idea.stopLoss 
-      ? Math.abs(((idea.entry || 0) - idea.stopLoss) / (idea.entry || 1)) * 100
+    const stopLossPercent = idea.stopLoss
+      ? Math.abs(((idea.entryPrice || 0) - idea.stopLoss) / (idea.entryPrice || 1)) * 100
       : this.riskConfig.defaultStopLossPercent;
-    
+
     // Calculate take profit for minimum R:R
     const takeProfitPercent = stopLossPercent * this.riskConfig.minRiskRewardRatio;
-    
+
     // Risk per trade check (max 2% of portfolio per trade loss)
     const maxLossPercent = 2;
     const potentialLoss = positionValue * (stopLossPercent / 100);
     const maxAllowedLoss = this.portfolio.equity * (maxLossPercent / 100);
-    
+
     let adjustedPositionValue = positionValue;
     if (potentialLoss > maxAllowedLoss) {
       // Scale down position to fit risk budget
       adjustedPositionValue = maxAllowedLoss / (stopLossPercent / 100);
     }
-    
+
     // Minimum position size check
     if (adjustedPositionValue < 5) { // Lowered for small accounts
       return this.reject(idea.id, 'Position size too small after risk adjustment');

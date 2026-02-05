@@ -12,6 +12,6 @@
     "resolveJsonModule": true,
     "lib": ["ES2022"]
   },
-  "include": ["agents/**/*", "lib/**/*", "src/**/*"],
+  "include": ["agents/**/*", "lib/**/*", "src/**/*", "backtest/**/*"],
   "exclude": ["node_modules", "dist", "dashboard"]
 }

@@ -32,24 +32,34 @@ export class UTBotRSI15mAgent extends BaseAgent {
   private candles: Map<string, Candle[]> = new Map();
   private readonly assets = ['BTC', 'ETH', 'SOL'];
   private readonly candleLimit = 50; // Keep last 50 candles
-  
+
   // UT Bot settings
   private readonly atrPeriod = 5;
   private readonly keyValue = 1;
-  
+
   // RSI settings
   private readonly rsiPeriod = 14;
   private readonly rsiOversold = 35;
   private readonly rsiOverbought = 65;
-  
+
   // State tracking
   private utBotState: Map<string, UTBotState> = new Map();
   private lastSignal: Map<string, string> = new Map();
+
+  // Backtest support
+  private candleProvider?: (asset: string, count: number) => Promise<Candle[]>;
 
   constructor() {
     super('utbot-rsi-15m', {
       interval: 60000, // Check every minute (for 15min candles)
     });
+  }
+
+  /**
+   * Set custom candle provider (for backtesting)
+   */
+  setCandleProvider(provider: (asset: string, count: number) => Promise<Candle[]>): void {
+    this.candleProvider = provider;
   }
 
   async init(): Promise<void> {
@@ -130,13 +140,15 @@ export class UTBotRSI15mAgent extends BaseAgent {
       
       if (idea) {
         this.log(`📊 Trade idea: ${idea.direction.toUpperCase()} ${asset}`);
-        this.addSignal({
-          source: 'UTBot-RSI-15m',
-          asset,
-          type: 'trade_signal',
-          message: `${idea.direction.toUpperCase()} - RSI: ${currentRSI.toFixed(1)}`,
-        });
-        
+
+        // Note: addSignal method doesn't exist in BaseAgent, skipping
+        // this.addSignal({
+        //   source: 'UTBot-RSI-15m',
+        //   asset,
+        //   type: 'trade_signal',
+        //   message: `${idea.direction.toUpperCase()} - RSI: ${currentRSI.toFixed(1)}`,
+        // });
+
         // Send to risk for approval
         this.send('risk', 'risk_check', { idea });
         this.lastSignal.set(asset, utSignal.signal);
@@ -147,16 +159,21 @@ export class UTBotRSI15mAgent extends BaseAgent {
   }
 
   private async fetch15minCandles(asset: string): Promise<Candle[]> {
+    // Use custom provider if available (backtest mode)
+    if (this.candleProvider) {
+      return this.candleProvider(asset, 20);
+    }
+
     try {
       // Use Binance public API for candle data
       const symbol = `${asset}USDT`;
       const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=15m&limit=20`;
-      
+
       const response = await fetch(url);
       if (!response.ok) return [];
-      
+
       const data = await response.json();
-      
+
       return data.map((k: any[]) => ({
         time: k[0],
         open: parseFloat(k[1]),

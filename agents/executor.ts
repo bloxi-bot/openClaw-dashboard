@@ -38,16 +38,28 @@ export class ExecutorAgent extends BaseAgent {
   private activeTrades: Map<string, ActiveTrade> = new Map();
   private tradeHistory: ActiveTrade[] = [];
   private readonly maxHistorySize = 100;
+  private getClientFn?: () => any;
 
   constructor() {
     super('executor', {
       interval: 15000, // Check orders every 15 seconds
     });
-    
+
     this.client = getLighterClient();
   }
 
+  /**
+   * Set function to get Lighter client (for backtest injection)
+   */
+  setClientGetter(fn: () => any): void {
+    this.getClientFn = fn;
+  }
+
   async init(): Promise<void> {
+    // Use injected client if available
+    if (this.getClientFn) {
+      this.client = this.getClientFn();
+    }
     this.log('Initializing trade executor');
     
     // Register handlers
