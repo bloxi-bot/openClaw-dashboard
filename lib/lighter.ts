@@ -129,40 +129,44 @@ export class LighterClient {
   private async ensureInitialized(): Promise<void> {
     if (this.initialized) return;
 
-    // Load markets with decimals info
+    // Only load markets we actually trade (fast init)
+    const tradedAssets = ['BTC', 'ETH', 'SOL'];
+    
+    // Load market list first
     const { data } = await this.orderApi.orderBooks();
+    
+    // Build basic cache for all markets (just IDs)
     for (const market of data.order_books || []) {
-      // Get detailed specs
+      this.marketCache.set(market.symbol, {
+        marketId: market.market_id,
+        symbol: market.symbol,
+        lastPrice: 0,
+        sizeDecimals: 3,  // placeholder
+        priceDecimals: 2, // placeholder
+        minBaseAmount: 0.001,
+      });
+    }
+    
+    // Only fetch detailed specs for traded assets
+    for (const symbol of tradedAssets) {
+      const cached = this.marketCache.get(symbol);
+      if (!cached) continue;
+      
       try {
-        const { data: details } = await this.orderApi.orderBookDetails(market.market_id);
+        const { data: details } = await this.orderApi.orderBookDetails(cached.marketId);
         const spec = details.order_book_details?.[0];
-        this.marketCache.set(market.symbol, {
-          marketId: market.market_id,
-          symbol: market.symbol,
-          lastPrice: spec?.last_trade_price || 0,
-          sizeDecimals: spec?.size_decimals || 3,
-          priceDecimals: spec?.price_decimals || 2,
-          minBaseAmount: parseFloat(spec?.min_base_amount || '0.001'),
-        });
-      } catch {
-        // Hard-coded decimals for main assets (from Lighter API docs)
-        const knownDecimals: Record<string, { size: number; price: number }> = {
-          'BTC': { size: 5, price: 1 },
-          'ETH': { size: 4, price: 2 },
-          'SOL': { size: 3, price: 3 },
-        };
-        const known = knownDecimals[market.symbol];
-        console.log(`[Lighter] Using fallback decimals for ${market.symbol}: size=${known?.size || 3}, price=${known?.price || 2}`);
-        this.marketCache.set(market.symbol, {
-          marketId: market.market_id,
-          symbol: market.symbol,
-          lastPrice: 0,
-          sizeDecimals: known?.size || 3,
-          priceDecimals: known?.price || 2,
-          minBaseAmount: 0.001,
-        });
+        if (spec) {
+          cached.sizeDecimals = spec.size_decimals;
+          cached.priceDecimals = spec.price_decimals;
+          cached.minBaseAmount = parseFloat(spec.min_base_amount || '0.001');
+          cached.lastPrice = spec.last_trade_price || 0;
+          console.log(`[Lighter] ${symbol}: size_decimals=${spec.size_decimals}, price_decimals=${spec.price_decimals}`);
+        }
+      } catch (err) {
+        console.error(`[Lighter] Failed to load specs for ${symbol}:`, err);
       }
     }
+    
     this.initialized = true;
   }
 
