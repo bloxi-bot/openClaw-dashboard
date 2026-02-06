@@ -145,12 +145,20 @@ export class LighterClient {
           minBaseAmount: parseFloat(spec?.min_base_amount || '0.001'),
         });
       } catch {
+        // Hard-coded decimals for main assets (from Lighter API docs)
+        const knownDecimals: Record<string, { size: number; price: number }> = {
+          'BTC': { size: 5, price: 1 },
+          'ETH': { size: 4, price: 2 },
+          'SOL': { size: 3, price: 3 },
+        };
+        const known = knownDecimals[market.symbol];
+        console.log(`[Lighter] Using fallback decimals for ${market.symbol}: size=${known?.size || 3}, price=${known?.price || 2}`);
         this.marketCache.set(market.symbol, {
           marketId: market.market_id,
           symbol: market.symbol,
           lastPrice: 0,
-          sizeDecimals: 3,
-          priceDecimals: 2,
+          sizeDecimals: known?.size || 3,
+          priceDecimals: known?.price || 2,
           minBaseAmount: 0.001,
         });
       }
