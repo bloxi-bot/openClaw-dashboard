@@ -12,7 +12,8 @@ import { getSlackReporter } from '../lib/slack-reporter.js';
 interface RiskConfig {
   maxDrawdownPercent: number;      // 20% - hard stop
   maxPositionPercent: number;      // 10% - max single position
-  maxPositionDollars: number;      // Fixed dollar max (0 = no limit)
+  maxPositionDollars: number;      // Fixed dollar margin per position
+  maxLeverage: number;             // 9x max leverage
   maxTotalExposure: number;        // 50% - max total exposure
   minRiskRewardRatio: number;      // 2:1 minimum
   defaultStopLossPercent: number;  // 3% default stop
@@ -40,7 +41,8 @@ export class RiskAgent extends BaseAgent {
     this.riskConfig = {
       maxDrawdownPercent: 20,
       maxPositionPercent: 100,
-      maxPositionDollars: 100,       // Fixed $100 max per position
+      maxPositionDollars: 150,       // Fixed $150 margin per position
+      maxLeverage: 9,                // 9x max leverage = $1,350 max notional
       maxTotalExposure: 100,
       minRiskRewardRatio: 2,
       defaultStopLossPercent: 25,    // 25% stop loss
@@ -130,7 +132,8 @@ export class RiskAgent extends BaseAgent {
     const assessment = await this.assessTrade(idea);
 
     if (assessment.approved) {
-      this.log(`✅ Approved: ${idea.direction} ${idea.asset} | Size: $${assessment.positionSize.toFixed(2)}`);
+      const margin = assessment.positionSize / this.riskConfig.maxLeverage;
+      this.log(`✅ Approved: ${idea.direction} ${idea.asset} | Margin: $${margin.toFixed(2)} @ ${this.riskConfig.maxLeverage}x = $${assessment.positionSize.toFixed(2)}`);
       getSlackReporter().riskDecision(idea.asset, idea.direction, true, assessment.positionSize);
 
       // Send approved trade to executor
@@ -196,11 +199,15 @@ export class RiskAgent extends BaseAgent {
       return this.reject(idea.id, `Max exposure reached: ${exposurePercent.toFixed(1)}%`);
     }
     
-    // Calculate position size based on fixed dollar limit
+    // Calculate position size based on margin × leverage
+    // maxPositionDollars = margin used from equity
+    // maxLeverage = leverage multiplier (9x default)
+    // notional = margin × leverage
     const percentBasedMax = this.portfolio.equity * (this.riskConfig.maxPositionPercent / 100);
-    const maxPositionValue = this.riskConfig.maxPositionDollars > 0
+    const maxMargin = this.riskConfig.maxPositionDollars > 0
       ? Math.min(this.riskConfig.maxPositionDollars, percentBasedMax)
       : percentBasedMax;
+    const maxPositionValue = maxMargin * this.riskConfig.maxLeverage; // notional = margin × leverage
     const confidenceMultiplier = Math.max(0.5, idea.confidence / 100);
     const positionValue = maxPositionValue * confidenceMultiplier;
 
