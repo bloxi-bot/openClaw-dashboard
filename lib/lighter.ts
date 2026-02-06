@@ -213,7 +213,10 @@ export class LighterClient {
         this.accountApi.account(AccountByEnum.Index, this.accountIndex.toString())
       );
       const acct = data.accounts?.[0];
-      if (!acct) return this.emptyPortfolio();
+      if (!acct) {
+        console.warn('[Lighter] No account data returned for index:', this.accountIndex);
+        return this.emptyPortfolio();
+      }
 
       const equity = parseFloat(acct.collateral || '0');
       const positions: Position[] = (acct.positions || [])
@@ -245,7 +248,8 @@ export class LighterClient {
         drawdownPercent: 0,
         highWaterMark: equity,
       };
-    } catch {
+    } catch (err) {
+      console.error('[Lighter] getPortfolio failed:', err);
       return this.emptyPortfolio();
     }
   }

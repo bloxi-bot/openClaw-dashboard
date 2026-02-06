@@ -27,7 +27,12 @@ export class HyperliquidClient {
   private circuitOpen: boolean = false;
   private circuitOpenedAt: number = 0;
   private readonly maxFailures = 10;
-  private readonly circuitResetMs = 120000; // 1 minute cooldown
+  private readonly circuitResetMs = 120000; // 2 minute cooldown
+  
+  // Order mutex to prevent nonce collisions
+  private orderLock: boolean = false;
+  private lastOrderTime: number = 0;
+  private readonly minOrderIntervalMs = 500; // Min 500ms between orders
 
   /**
    * Retry wrapper with exponential backoff
@@ -96,6 +101,29 @@ export class HyperliquidClient {
     const magnitude = Math.floor(Math.log10(price));
     const multiplier = Math.pow(10, 4 - magnitude);
     return Math.round(price * multiplier) / multiplier;
+  }
+
+  /**
+   * Acquire order lock and ensure minimum delay between orders
+   * This prevents nonce collisions from rapid-fire orders
+   */
+  private async acquireOrderLock(): Promise<void> {
+    // Wait for any pending order to complete
+    while (this.orderLock) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    this.orderLock = true;
+    
+    // Ensure minimum interval between orders
+    const timeSinceLastOrder = Date.now() - this.lastOrderTime;
+    if (timeSinceLastOrder < this.minOrderIntervalMs) {
+      await new Promise(resolve => setTimeout(resolve, this.minOrderIntervalMs - timeSinceLastOrder));
+    }
+  }
+
+  private releaseOrderLock(): void {
+    this.lastOrderTime = Date.now();
+    this.orderLock = false;
   }
 
   constructor(config: HyperliquidConfig = {}) {
@@ -299,21 +327,25 @@ export class HyperliquidClient {
       throw new Error('Wallet required for trading');
     }
 
-    // Get current price for slippage calculation
-    const marketData = await this.getMarketData(params.asset);
-    const slippage = params.slippage ?? 0.05;
-    const slippagePrice = params.isBuy 
-      ? marketData.price * (1 + slippage)
-      : marketData.price * (1 - slippage);
+    // Acquire lock to prevent nonce collisions
+    await this.acquireOrderLock();
+    
+    try {
+      // Get current price for slippage calculation
+      const marketData = await this.getMarketData(params.asset);
+      const slippage = params.slippage ?? 0.05;
+      const slippagePrice = params.isBuy 
+        ? marketData.price * (1 + slippage)
+        : marketData.price * (1 - slippage);
 
-    // SDK uses ASSET-PERP format
-    const coin = `${params.asset}-PERP`;
-    
-    // Round size and price to valid precision
-    const roundedSize = this.roundSize(params.asset, params.size);
-    const roundedPrice = this.roundPrice(slippagePrice);
-    
-    const orderParams: any = {
+      // SDK uses ASSET-PERP format
+      const coin = `${params.asset}-PERP`;
+      
+      // Round size and price to valid precision
+      const roundedSize = this.roundSize(params.asset, params.size);
+      const roundedPrice = this.roundPrice(slippagePrice);
+      
+      const orderParams: any = {
       coin,
       is_buy: params.isBuy,
       sz: roundedSize,
@@ -327,11 +359,14 @@ export class HyperliquidClient {
       orderParams.vaultAddress = this.vaultAddress;
     }
 
-    const result = await this.withRetry(() =>
-      this.sdk!.exchange.placeOrder(orderParams)
-    );
+      const result = await this.withRetry(() =>
+        this.sdk!.exchange.placeOrder(orderParams)
+      );
 
-    return this.parseOrderResponse(result);
+      return this.parseOrderResponse(result);
+    } finally {
+      this.releaseOrderLock();
+    }
   }
 
   /**
@@ -351,14 +386,18 @@ export class HyperliquidClient {
       throw new Error('Wallet required for trading');
     }
 
-    // SDK uses ASSET-PERP format
-    const coin = `${params.asset}-PERP`;
+    // Acquire lock to prevent nonce collisions
+    await this.acquireOrderLock();
     
-    // Round size and price to valid precision
-    const roundedSize = this.roundSize(params.asset, params.size);
-    const roundedPrice = this.roundPrice(params.price);
-    
-    const orderParams: any = {
+    try {
+      // SDK uses ASSET-PERP format
+      const coin = `${params.asset}-PERP`;
+      
+      // Round size and price to valid precision
+      const roundedSize = this.roundSize(params.asset, params.size);
+      const roundedPrice = this.roundPrice(params.price);
+      
+      const orderParams: any = {
       coin,
       is_buy: params.isBuy,
       sz: roundedSize,
@@ -372,11 +411,14 @@ export class HyperliquidClient {
       orderParams.vaultAddress = this.vaultAddress;
     }
 
-    const result = await this.withRetry(() =>
-      this.sdk!.exchange.placeOrder(orderParams)
-    );
+      const result = await this.withRetry(() =>
+        this.sdk!.exchange.placeOrder(orderParams)
+      );
 
-    return this.parseOrderResponse(result);
+      return this.parseOrderResponse(result);
+    } finally {
+      this.releaseOrderLock();
+    }
   }
 
   async cancelOrder(asset: string, orderId: number): Promise<void> {
@@ -424,12 +466,23 @@ export class HyperliquidClient {
     const error = status?.error;
     
     if (error) {
-      return { orderId: '', status: `error: ${error}` };
+      console.error(`[Lighter] Order error: ${error}`);
+      return { orderId: '', status: `failed` };
+    }
+    
+    // Determine actual order status
+    let orderStatus = 'ok';
+    if (status?.filled) {
+      orderStatus = 'ok'; // Filled immediately
+    } else if (status?.resting) {
+      orderStatus = 'ok'; // Resting in book (limit order placed successfully)
+    } else if (response.status === 'ok') {
+      orderStatus = 'ok';
     }
     
     return {
-      orderId: oid?.toString() || 'filled',
-      status: response.status || 'unknown',
+      orderId: oid?.toString() || '',
+      status: orderStatus,
     };
   }
 
