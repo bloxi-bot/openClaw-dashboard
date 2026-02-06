@@ -52,6 +52,14 @@ export class LighterClient {
   private readonly maxFailures = 10;
   private readonly circuitResetMs = 120000;
 
+  // Local nonce tracking to prevent collisions
+  private localNonce: number | null = null;
+  private nonceLastFetched: number = 0;
+
+  // Order mutex to serialize order submissions
+  private orderLock: Promise<void> = Promise.resolve();
+  private orderLockResolve: (() => void) | null = null;
+
   private readonly BASE_URL: string;
 
   constructor(cfg: LighterConfig = {}) {
@@ -250,9 +258,39 @@ export class LighterClient {
     return (await this.getPortfolio()).positions;
   }
 
+  /**
+   * Get next nonce with local tracking to prevent collisions.
+   * Fetches from API if stale (>30s) or never fetched, then increments locally.
+   */
   private async getNonce(): Promise<number> {
-    const { data } = await this.txApi.nextNonce(this.accountIndex, this.apiKeyIndex);
-    return data.nonce;
+    // Refresh from API if stale (>30s) or never fetched
+    if (this.localNonce === null || Date.now() - this.nonceLastFetched > 30000) {
+      const { data } = await this.txApi.nextNonce(this.accountIndex, this.apiKeyIndex);
+      this.localNonce = data.nonce;
+      this.nonceLastFetched = Date.now();
+      console.log(`[Lighter] Fetched nonce from API: ${this.localNonce}`);
+    }
+    // Return current and increment for next call
+    return this.localNonce++;
+  }
+
+  /**
+   * Acquire order lock to serialize order submissions.
+   * This prevents concurrent orders from getting the same nonce.
+   */
+  private async acquireOrderLock(): Promise<void> {
+    const previousLock = this.orderLock;
+    let resolve: () => void;
+    this.orderLock = new Promise(r => { resolve = r; });
+    this.orderLockResolve = resolve!;
+    await previousLock;
+  }
+
+  private releaseOrderLock(): void {
+    if (this.orderLockResolve) {
+      this.orderLockResolve();
+      this.orderLockResolve = null;
+    }
   }
 
   async placeMarketOrder(params: {
@@ -265,21 +303,26 @@ export class LighterClient {
     await this.ensureInitialized();
     if (!this.signerClient) throw new Error('Signer required');
 
-    const symbol = params.asset.replace('-PERP', '');
-    const market = this.marketCache.get(symbol);
-    if (!market) throw new Error(`Market ${symbol} not found`);
-
-    const marketData = await this.getMarketData(params.asset);
-    const slippage = params.slippage ?? 0.02;
-    const priceWithSlippage = params.isBuy 
-      ? marketData.price * (1 + slippage) 
-      : marketData.price * (1 - slippage);
-
-    const sizeInt = this.toIntegerAmount(params.size, market.sizeDecimals);
-    const priceInt = this.toIntegerAmount(priceWithSlippage, market.priceDecimals);
-    const nonce = await this.getNonce();
+    // Serialize order submissions to prevent nonce collisions
+    await this.acquireOrderLock();
 
     try {
+      const symbol = params.asset.replace('-PERP', '');
+      const market = this.marketCache.get(symbol);
+      if (!market) throw new Error(`Market ${symbol} not found`);
+
+      const marketData = await this.getMarketData(params.asset);
+      const slippage = params.slippage ?? 0.02;
+      const priceWithSlippage = params.isBuy
+        ? marketData.price * (1 + slippage)
+        : marketData.price * (1 - slippage);
+
+      const sizeInt = this.toIntegerAmount(params.size, market.sizeDecimals);
+      const priceInt = this.toIntegerAmount(priceWithSlippage, market.priceDecimals);
+      const nonce = await this.getNonce();
+
+      console.log(`[Lighter] Market order: ${params.asset} ${params.isBuy ? 'BUY' : 'SELL'} size=${params.size} nonce=${nonce}`);
+
       const [order, resp, err] = await this.signerClient.create_market_order(
         market.marketId,
         Date.now(),
@@ -299,6 +342,8 @@ export class LighterClient {
     } catch (err) {
       console.error('[Lighter] Market order failed:', err);
       return { orderId: '', status: 'failed' };
+    } finally {
+      this.releaseOrderLock();
     }
   }
 
@@ -313,16 +358,21 @@ export class LighterClient {
     await this.ensureInitialized();
     if (!this.signerClient) throw new Error('Signer required');
 
-    const symbol = params.asset.replace('-PERP', '');
-    const market = this.marketCache.get(symbol);
-    if (!market) throw new Error(`Market ${symbol} not found`);
-
-    const sizeInt = this.toIntegerAmount(params.size, market.sizeDecimals);
-    const priceInt = this.toIntegerAmount(params.price, market.priceDecimals);
-    const nonce = await this.getNonce();
-    const tif = params.postOnly ? SignerClient.ORDER_TIME_IN_FORCE_POST_ONLY : SignerClient.ORDER_TIME_IN_FORCE_GOOD_TILL_TIME;
+    // Serialize order submissions to prevent nonce collisions
+    await this.acquireOrderLock();
 
     try {
+      const symbol = params.asset.replace('-PERP', '');
+      const market = this.marketCache.get(symbol);
+      if (!market) throw new Error(`Market ${symbol} not found`);
+
+      const sizeInt = this.toIntegerAmount(params.size, market.sizeDecimals);
+      const priceInt = this.toIntegerAmount(params.price, market.priceDecimals);
+      const nonce = await this.getNonce();
+      const tif = params.postOnly ? SignerClient.ORDER_TIME_IN_FORCE_POST_ONLY : SignerClient.ORDER_TIME_IN_FORCE_GOOD_TILL_TIME;
+
+      console.log(`[Lighter] Limit order: ${params.asset} ${params.isBuy ? 'BUY' : 'SELL'} size=${params.size} price=${params.price} nonce=${nonce}`);
+
       const [order, resp, err] = await this.signerClient.create_order(
         market.marketId, Date.now(), sizeInt, priceInt,
         !params.isBuy, SignerClient.ORDER_TYPE_LIMIT, tif,
@@ -338,6 +388,8 @@ export class LighterClient {
     } catch (err) {
       console.error('[Lighter] Limit order failed:', err);
       return { orderId: '', status: 'failed' };
+    } finally {
+      this.releaseOrderLock();
     }
   }
 
@@ -348,13 +400,22 @@ export class LighterClient {
 
   async cancelAllOrders(): Promise<boolean> {
     if (!this.signerClient) return false;
+
+    // Serialize to prevent nonce collisions
+    await this.acquireOrderLock();
+
     try {
       const nonce = await this.getNonce();
+      console.log(`[Lighter] Cancel all orders nonce=${nonce}`);
       const [, resp, err] = await this.signerClient.cancel_all_orders(
         SignerClient.CANCEL_ALL_TIF_IMMEDIATE, Date.now(), nonce, this.apiKeyIndex
       );
       return !err && !!resp;
-    } catch { return false; }
+    } catch {
+      return false;
+    } finally {
+      this.releaseOrderLock();
+    }
   }
 
   async closePosition(asset: string): Promise<{ orderId: string; status: string }> {
