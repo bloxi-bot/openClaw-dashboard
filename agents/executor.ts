@@ -162,17 +162,16 @@ export class ExecutorAgent extends BaseAgent {
         return;
       }
       
-      // Place limit order at mark price (more reliable than IOC on testnet)
-      const result = await this.client.placeLimitOrder({
+      // Use market order for immediate execution
+      const result = await this.client.placeMarketOrder({
         asset: idea.asset,
         isBuy,
         size,
-        price: currentPrice,
-        postOnly: false, // GTC order
+        slippage: 0.02, // 2% slippage tolerance
       });
       
       trade.orderId = result.orderId;
-      trade.status = result.status === 'ok' ? 'open' : 'failed';
+      trade.status = result.status === 'filled' ? 'open' : 'failed';
       
       if (trade.status === 'open') {
         trade.entryPrice = currentPrice; // Will be updated with actual fill

@@ -208,8 +208,8 @@ export class RiskAgent extends BaseAgent {
       ? Math.min(this.riskConfig.maxPositionDollars, percentBasedMax)
       : percentBasedMax;
     const maxPositionValue = maxMargin * this.riskConfig.maxLeverage; // notional = margin × leverage
-    const confidenceMultiplier = Math.max(0.5, idea.confidence / 100);
-    const positionValue = maxPositionValue * confidenceMultiplier;
+    // Use full position size - no confidence scaling for now
+    const positionValue = maxPositionValue;
 
     // Calculate stop loss
     const stopLossPercent = idea.stopLoss
