@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { MarketTicker } from './components/MarketTicker';
+import { Header } from './components/Header';
 import { PortfolioCard } from './components/PortfolioCard';
 import { PositionsTable } from './components/PositionsTable';
 import { SignalsPanel } from './components/SignalsPanel';
@@ -17,25 +18,29 @@ export default function Dashboard() {
   // Mock data for when API isn't available
   const mockStatus = {
     portfolio: {
-      equity: 52.87,
-      availableBalance: 44.94,
-      totalPnl: 0,
-      totalPnlPercent: 0,
-      drawdown: 0,
-      drawdownPercent: 0,
+      equity: 440.82,
+      availableBalance: 440.82,
+      totalPnl: -78.40,
+      totalPnlPercent: -16.0,
+      drawdown: 78.40,
+      drawdownPercent: 16.0,
     },
     positions: [],
     signals: [
-      { id: '1', source: 'Quant', asset: 'BTC', type: 'market', message: 'Awaiting market data...', timestamp: new Date().toISOString() },
+      { 
+        id: '1', 
+        source: 'Strategist', 
+        asset: 'SOL', 
+        type: 'market' as const, 
+        message: 'UTBot RSI-15m: Monitoring for signals...', 
+        timestamp: new Date().toISOString() 
+      },
     ],
     trades: [],
     agents: [
-      { name: 'Sentinel', status: 'stopped' as const },
-      { name: 'Quant', status: 'stopped' as const },
-      { name: 'Scout', status: 'stopped' as const },
-      { name: 'Strategist', status: 'stopped' as const },
-      { name: 'Risk', status: 'stopped' as const },
-      { name: 'Executor', status: 'stopped' as const },
+      { name: 'Strategist', status: 'running' as const, lastAction: 'Analyzing SOL/USD' },
+      { name: 'Sentinel', status: 'running' as const, lastAction: 'Monitoring risk limits' },
+      { name: 'Executor', status: 'running' as const, lastAction: 'Ready for orders' },
     ],
     paused: false,
   };
@@ -59,58 +64,31 @@ export default function Dashboard() {
   }, [displayStatus.trades]);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white flex flex-col">
+    <div className="min-h-screen bg-background text-foreground flex flex-col">
       {/* Market Ticker */}
-      <MarketTicker assets={['BTC', 'ETH', 'SOL']} testnet={false} />
+      <MarketTicker assets={['BTC', 'ETH', 'SOL']} />
 
       {/* Header */}
-      <header className="border-b border-[#1a1a1a] px-4 py-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <h1 className="text-lg font-bold text-[#00ff88]">
-              THE DESK
-            </h1>
-            <span className="text-[10px] text-[#555] uppercase tracking-wide">
-              AI Trading Desk
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            {/* Trading Status */}
-            {displayStatus.paused ? (
-              <span className="px-2 py-0.5 bg-[#ff4444]/20 text-[#ff4444] text-[10px] font-semibold uppercase tracking-wide">
-                PAUSED
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 bg-[#00ff88]/20 text-[#00ff88] text-[10px] font-semibold uppercase tracking-wide flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 bg-[#00ff88] rounded-full animate-pulse" />
-                ACTIVE
-              </span>
-            )}
-          </div>
-        </div>
-      </header>
+      <Header
+        paused={displayStatus.paused}
+        connected={connected}
+        equity={displayStatus.portfolio.equity}
+        pnlPercent={displayStatus.portfolio.totalPnlPercent}
+      />
 
       {/* Main Content */}
-      <main className="flex-1 p-3 overflow-auto">
-        {error && !connected && (
-          <div className="mb-3 px-3 py-2 bg-[#ffaa00]/10 border border-[#ffaa00]/30 text-[#ffaa00] text-xs flex items-center gap-2">
-            <span>Warning: {error}</span>
-            <span className="text-[#ffaa00]/50">• Start agents: npm run dev</span>
-          </div>
-        )}
-
-        {/* Top Row: Portfolio */}
-        <div className="mb-3">
+      <main className="flex-1 p-4 overflow-auto">
+        {/* Top Row: Portfolio Metrics */}
+        <div className="mb-4">
           <PortfolioCard
             portfolio={displayStatus.portfolio}
             tradeCount={tradeStats.count}
             winRate={tradeStats.winRate}
-            isTestnet={true}
           />
         </div>
 
         {/* Middle Row: Agents + Positions */}
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 mb-3">
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-4">
           <div className="lg:col-span-1">
             <AgentStatus agents={displayStatus.agents} />
           </div>
@@ -119,8 +97,8 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Bottom Row: Signals + History */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {/* Bottom Row: Signals + Trade History */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <SignalsPanel signals={displayStatus.signals} />
           <TradeHistory trades={displayStatus.trades} />
         </div>

@@ -11,6 +11,11 @@ import { ExecutorAgent } from '../agents/executor.js';
 import { ScoutAgent } from '../agents/scout.js';
 import { getLighterClient } from './lighter.js';
 
+const API_KEY = process.env.DESK_API_KEY || '';
+const ALLOWED_ORIGINS = ['http://localhost:3003', 'http://127.0.0.1:3003', 'http://localhost:3001'];
+const MAX_WS_MESSAGE_SIZE = 4096; // 4KB max per WS message
+const MAX_WS_CLIENTS = 10;
+
 interface WSClient {
   ws: WebSocket;
   subscriptions: Set<string>;
@@ -37,7 +42,7 @@ export class DeskServer {
 
   async start(): Promise<void> {
     return new Promise((resolve) => {
-      this.server.listen(this.port, () => {
+      this.server.listen(this.port, '127.0.0.1', () => {
         console.log(`[SERVER] API running on http://localhost:${this.port}`);
         console.log(`[SERVER] WebSocket on ws://localhost:${this.port}`);
         resolve();
@@ -78,11 +83,22 @@ export class DeskServer {
     this.broadcast("status", this.getFullStatus());
   }
 
+  private checkAuth(req: IncomingMessage): boolean {
+    if (!API_KEY) return true; // No key configured = open (dev mode)
+    const url = new URL(req.url || '/', `http://localhost:${this.port}`);
+    const headerKey = req.headers['x-api-key'] as string;
+    const queryKey = url.searchParams.get('key');
+    return headerKey === API_KEY || queryKey === API_KEY;
+  }
+
   private handleRequest(req: IncomingMessage, res: ServerResponse): void {
-    // CORS headers
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    // CORS — restrict to known origins
+    const origin = req.headers.origin || '';
+    if (ALLOWED_ORIGINS.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key');
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -91,6 +107,13 @@ export class DeskServer {
     }
 
     const url = new URL(req.url || '/', `http://localhost:${this.port}`);
+
+    // /health is public, everything else requires auth
+    if (url.pathname !== '/health' && !this.checkAuth(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
 
     switch (url.pathname) {
       case '/status':
@@ -156,15 +179,31 @@ export class DeskServer {
     res.end(JSON.stringify(history));
   }
 
-  private handleConnection(ws: WebSocket): void {
+  private handleConnection(ws: WebSocket, req: IncomingMessage): void {
+    // Auth check for WebSocket
+    if (API_KEY) {
+      const url = new URL(req.url || '/', `http://localhost:${this.port}`);
+      const queryKey = url.searchParams.get('key');
+      if (queryKey !== API_KEY) {
+        ws.close(4001, 'Unauthorized');
+        return;
+      }
+    }
+
+    // Connection limit
+    if (this.clients.size >= MAX_WS_CLIENTS) {
+      ws.close(4002, 'Too many connections');
+      return;
+    }
+
     const clientId = Math.random().toString(36).slice(2);
     
     this.clients.set(clientId, {
       ws,
-      subscriptions: new Set(['all']), // Subscribe to all by default
+      subscriptions: new Set(['all']),
     });
 
-    console.log(`[SERVER] Client connected: ${clientId}`);
+    console.log(`[SERVER] Client connected: ${clientId} (${this.clients.size}/${MAX_WS_CLIENTS})`);
 
     // Send initial status
     ws.send(JSON.stringify({
@@ -182,7 +221,10 @@ export class DeskServer {
 
     ws.on('message', (data) => {
       try {
-        const msg = JSON.parse(data.toString());
+        const raw = data.toString();
+        if (raw.length > MAX_WS_MESSAGE_SIZE) return; // Drop oversized messages
+        const msg = JSON.parse(raw);
+        if (typeof msg.type !== 'string') return; // Basic validation
         this.handleWSMessage(clientId, msg);
       } catch {
         // Ignore invalid messages
@@ -227,15 +269,18 @@ export class DeskServer {
     const tradeHistory = executor?.getTradeHistory() || [];
     const allSignals = this.desk.getRecentSignals() || [];
 
+    // Calculate PnL based on starting capital vs current equity
+    const startingCapital = risk?.['startingCapital'] || 1000;
+    const equity = riskStatus?.equity || startingCapital;
+    const totalPnl = equity - startingCapital;
+    const totalPnlPercent = startingCapital > 0 ? (totalPnl / startingCapital) * 100 : 0;
+
     return {
-      running: deskStatus.running,
-      network: getLighterClient().isTestnetMode() ? "testnet" : "mainnet",
-      agents: deskStatus.agents,
       portfolio: {
-        equity: riskStatus?.equity || 1000,
-        availableBalance: (riskStatus?.equity || 1000) * 0.85,
-        totalPnl: 0,
-        totalPnlPercent: 0,
+        equity: equity,
+        availableBalance: equity * 0.85,
+        totalPnl: totalPnl,
+        totalPnlPercent: totalPnlPercent,
         drawdown: riskStatus?.drawdown || 0,
         drawdownPercent: riskStatus?.drawdown || 0,
       },
@@ -246,7 +291,7 @@ export class DeskServer {
         entryPrice: t.entryPrice || 0,
         currentPrice: t.entryPrice || 0,
         pnl: t.pnl || 0,
-        pnlPercent: 0,
+        pnlPercent: t.entryPrice && t.pnl ? (t.pnl / (t.size! * t.entryPrice)) * 100 : 0,
       })),
       signals: allSignals.slice(0, 20).map((s, i) => ({
         id: `sig-${i}-${s.timestamp.getTime()}`,
@@ -259,12 +304,18 @@ export class DeskServer {
       trades: tradeHistory.slice(0, 20).map(t => ({
         id: t.idea.id,
         asset: t.idea.asset,
-        direction: t.idea.direction,
-        status: t.status,
+        side: t.idea.direction,
         entryPrice: t.entryPrice,
+        exitPrice: t.status === 'closed' ? t.entryPrice : undefined,
         size: t.size,
         pnl: t.pnl,
+        pnlPercent: t.entryPrice && t.size && t.pnl ? (t.pnl / (t.size * t.entryPrice)) * 100 : 0,
+        status: t.status,
         timestamp: t.openedAt?.toISOString() || new Date().toISOString(),
+      })),
+      agents: deskStatus.agents.map(a => ({
+        name: a.name,
+        status: a.status as 'running' | 'stopped' | 'error',
       })),
       paused: riskStatus?.paused || false,
       pauseReason: riskStatus?.pauseReason,

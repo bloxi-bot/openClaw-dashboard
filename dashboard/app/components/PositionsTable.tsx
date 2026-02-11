@@ -1,5 +1,7 @@
 'use client';
 
+import { TrendingUp, AlertTriangle } from 'lucide-react';
+
 interface Position {
   asset: string;
   side: 'long' | 'short';
@@ -8,6 +10,7 @@ interface Position {
   currentPrice: number;
   pnl: number;
   pnlPercent: number;
+  leverage?: number;
 }
 
 interface PositionsTableProps {
@@ -16,60 +19,75 @@ interface PositionsTableProps {
 
 export function PositionsTable({ positions }: PositionsTableProps) {
   return (
-    <div className="bloomberg-card h-full flex flex-col">
-      <div className="bloomberg-card-header flex justify-between items-center">
-        <span>POSITIONS</span>
-        <span className="text-[10px] text-[#555]">{positions.length} open</span>
+    <div className="card-premium h-full">
+      <div className="p-4" style={{ borderBottom: '1px solid var(--surface-card-border)' }}>
+        <h3 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+          <TrendingUp className="w-4 h-4" />
+          Open Positions
+          {positions.length > 0 && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold" style={{ background: 'var(--accent-primary-light)', color: 'var(--accent-primary)' }}>
+              {positions.length}
+            </span>
+          )}
+        </h3>
       </div>
 
-      {positions.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center text-[#555] text-sm py-8">
-          No open positions
-        </div>
-      ) : (
-        <div className="flex-1 overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="text-left text-[10px] text-[#555] uppercase tracking-wide border-b border-[#1a1a1a]">
-                <th className="px-3 py-2 font-medium">Asset</th>
-                <th className="px-3 py-2 font-medium">Side</th>
-                <th className="px-3 py-2 font-medium">Size</th>
-                <th className="px-3 py-2 font-medium">Entry</th>
-                <th className="px-3 py-2 font-medium">Current</th>
-                <th className="px-3 py-2 font-medium text-right">P&L</th>
-              </tr>
-            </thead>
-            <tbody>
-              {positions.map((pos, idx) => (
-                <tr
-                  key={idx}
-                  className="border-b border-[#1a1a1a] last:border-b-0 hover:bg-[#1a1a1a]/50"
-                >
-                  <td className="px-3 py-2 font-semibold">{pos.asset}</td>
-                  <td className="px-3 py-2">
-                    <span className={`text-[10px] font-semibold uppercase ${
-                      pos.side === 'long' ? 'text-[#00ff88]' : 'text-[#ff4444]'
-                    }`}>
-                      {pos.side}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 font-mono-numbers">{pos.size.toFixed(4)}</td>
-                  <td className="px-3 py-2 font-mono-numbers">${pos.entryPrice.toFixed(2)}</td>
-                  <td className="px-3 py-2 font-mono-numbers">${pos.currentPrice.toFixed(2)}</td>
-                  <td className={`px-3 py-2 text-right font-mono-numbers font-semibold ${
-                    pos.pnl >= 0 ? 'text-[#00ff88]' : 'text-[#ff4444]'
-                  }`}>
-                    {pos.pnl >= 0 ? '+' : ''}${pos.pnl.toFixed(2)}
-                    <span className="text-[#555] text-[10px] ml-1">
-                      {pos.pnlPercent >= 0 ? '+' : ''}{pos.pnlPercent.toFixed(1)}%
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <div className="p-4">
+        {positions.length === 0 ? (
+          <div className="text-center py-12">
+            <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4" style={{ background: 'var(--surface-subtle)' }}>
+              <AlertTriangle className="w-8 h-8 text-muted-foreground" style={{ opacity: 0.4 }} />
+            </div>
+            <p className="text-sm text-muted-foreground">No open positions</p>
+            <p className="text-xs text-muted-foreground mt-1" style={{ opacity: 0.5 }}>Waiting for signals...</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {positions.map((position, i) => {
+              const isProfitable = position.pnl >= 0;
+              const isLong = position.side === 'long';
+              return (
+                <div key={i} className="p-4 rounded-xl transition-colors" style={{ background: 'var(--surface-subtle)', border: '1px solid var(--surface-card-border)' }}>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-3">
+                      <div className="px-3 py-1 rounded-lg text-xs font-bold uppercase" style={{
+                        background: isLong ? 'var(--accent-primary-light)' : 'rgba(229,77,46,0.15)',
+                        color: isLong ? 'var(--green)' : 'var(--red)',
+                      }}>
+                        {position.side}
+                      </div>
+                      <span className="text-lg font-bold" style={{ color: 'hsl(var(--foreground))' }}>{position.asset}</span>
+                      {position.leverage && <span className="text-xs text-muted-foreground">{position.leverage}x</span>}
+                    </div>
+                    <div className="text-right">
+                      <p className="text-lg font-bold font-tabular" style={{ color: isProfitable ? 'var(--green)' : 'var(--red)' }}>
+                        {isProfitable ? '+' : ''}{position.pnlPercent.toFixed(2)}%
+                      </p>
+                      <p className="text-xs font-tabular" style={{ color: isProfitable ? 'var(--green)' : 'var(--red)', opacity: 0.7 }}>
+                        {isProfitable ? '+' : ''}${position.pnl.toFixed(2)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-4 pt-3" style={{ borderTop: '1px solid var(--surface-card-border)' }}>
+                    <div>
+                      <span className="text-[10px] text-muted-foreground uppercase">Size</span>
+                      <p className="text-sm font-tabular" style={{ color: 'hsl(var(--muted-foreground))' }}>${position.size.toFixed(2)}</p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-muted-foreground uppercase">Entry</span>
+                      <p className="text-sm font-tabular" style={{ color: 'hsl(var(--muted-foreground))' }}>${position.entryPrice.toFixed(2)}</p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-muted-foreground uppercase">Current</span>
+                      <p className="text-sm font-tabular" style={{ color: isProfitable ? 'var(--green)' : 'var(--red)' }}>${position.currentPrice.toFixed(2)}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

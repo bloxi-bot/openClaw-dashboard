@@ -1,6 +1,8 @@
 'use client';
 
-interface PortfolioProps {
+import { TrendingUp, TrendingDown, DollarSign, Percent, BarChart3 } from 'lucide-react';
+
+interface PortfolioCardProps {
   portfolio: {
     equity: number;
     availableBalance: number;
@@ -9,110 +11,89 @@ interface PortfolioProps {
     drawdown: number;
     drawdownPercent: number;
   };
-  tradeCount?: number;
-  winRate?: { wins: number; total: number };
-  isTestnet?: boolean;
+  tradeCount: number;
+  winRate: { wins: number; total: number };
 }
 
-export function PortfolioCard({
-  portfolio,
-  tradeCount = 0,
-  winRate = { wins: 0, total: 0 },
-  isTestnet = true,
-}: PortfolioProps) {
-  const pnlColor = portfolio.totalPnl >= 0 ? 'text-[#00ff88]' : 'text-[#ff4444]';
-  const ddColor = portfolio.drawdownPercent > 10 ? 'text-[#ff4444]' :
-                  portfolio.drawdownPercent > 5 ? 'text-[#ffaa00]' : 'text-[#888]';
-
-  const utilization = portfolio.equity > 0
-    ? Math.round(((portfolio.equity - portfolio.availableBalance) / portfolio.equity) * 100)
-    : 0;
-
-  const winRateStr = winRate.total > 0
-    ? `${Math.round((winRate.wins / winRate.total) * 100)}%`
-    : '--';
+export function PortfolioCard({ portfolio, tradeCount, winRate }: PortfolioCardProps) {
+  const isProfitable = portfolio.totalPnl >= 0;
+  const winRatePercent = winRate.total > 0 ? (winRate.wins / winRate.total) * 100 : 0;
 
   return (
-    <div className="bloomberg-card">
-      <div className="bloomberg-card-header flex justify-between items-center">
-        <span>PORTFOLIO</span>
-        <span className={`text-[10px] px-2 py-0.5 rounded-sm ${
-          isTestnet ? 'bg-[#ffaa00]/20 text-[#ffaa00]' : 'bg-[#00ff88]/20 text-[#00ff88]'
-        }`}>
-          {isTestnet ? 'TESTNET' : 'MAINNET'}
-        </span>
-      </div>
-
-      <div className="p-3">
-        <div className="grid grid-cols-6 gap-4">
+    <div className="card-premium">
+      <div className="p-6">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
           {/* Equity */}
-          <div>
-            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Equity</div>
-            <div className="font-mono-numbers text-lg font-semibold">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <DollarSign className="w-4 h-4" />
+              <span className="text-xs uppercase tracking-wide">Equity</span>
+            </div>
+            <p className="text-3xl font-bold font-tabular" style={{ color: 'hsl(var(--foreground))' }}>
               ${portfolio.equity.toFixed(2)}
-            </div>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Available: ${portfolio.availableBalance.toFixed(2)}
+            </p>
           </div>
 
-          {/* Available */}
-          <div>
-            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Available</div>
-            <div className="font-mono-numbers text-lg font-semibold">
-              ${portfolio.availableBalance.toFixed(2)}
+          {/* P&L */}
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              {isProfitable ? <TrendingUp className="w-4 h-4" style={{ color: 'var(--green)' }} /> : <TrendingDown className="w-4 h-4" style={{ color: 'var(--red)' }} />}
+              <span className="text-xs uppercase tracking-wide">Session P&L</span>
             </div>
-            <div className="text-[10px] text-[#555]">
-              {utilization}% util
-            </div>
-          </div>
-
-          {/* P&L Today */}
-          <div>
-            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">P&L Today</div>
-            <div className={`font-mono-numbers text-lg font-semibold ${pnlColor}`}>
-              {portfolio.totalPnl >= 0 ? '+' : ''}${Math.abs(portfolio.totalPnl).toFixed(2)}
-            </div>
-            <div className={`text-[10px] ${pnlColor}`}>
-              {portfolio.totalPnlPercent >= 0 ? '+' : ''}{portfolio.totalPnlPercent.toFixed(1)}%
-            </div>
+            <p className="text-3xl font-bold font-tabular" style={{ color: isProfitable ? 'var(--green)' : 'var(--red)' }}>
+              {isProfitable ? '+' : ''}{portfolio.totalPnlPercent.toFixed(2)}%
+            </p>
+            <p className="text-xs" style={{ color: isProfitable ? 'var(--green)' : 'var(--red)', opacity: 0.7 }}>
+              {isProfitable ? '+' : ''}${portfolio.totalPnl.toFixed(2)}
+            </p>
           </div>
 
           {/* Drawdown */}
-          <div>
-            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Drawdown</div>
-            <div className={`font-mono-numbers text-lg font-semibold ${ddColor}`}>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Percent className="w-4 h-4" />
+              <span className="text-xs uppercase tracking-wide">Drawdown</span>
+            </div>
+            <p className="text-3xl font-bold font-tabular" style={{
+              color: portfolio.drawdownPercent > 10 ? 'var(--red)' : portfolio.drawdownPercent > 5 ? 'var(--amber)' : 'hsl(var(--foreground))'
+            }}>
               {portfolio.drawdownPercent.toFixed(1)}%
-            </div>
-            {/* Drawdown bar */}
-            <div className="h-1 bg-[#1a1a1a] mt-1 rounded-sm overflow-hidden">
-              <div
-                className={`h-full transition-all ${
-                  portfolio.drawdownPercent > 10 ? 'bg-[#ff4444]' :
-                  portfolio.drawdownPercent > 5 ? 'bg-[#ffaa00]' : 'bg-[#00ff88]'
-                }`}
-                style={{ width: `${Math.min(portfolio.drawdownPercent / 20 * 100, 100)}%` }}
-              />
-            </div>
+            </p>
+            <p className="text-xs text-muted-foreground">Max: ${portfolio.drawdown.toFixed(2)}</p>
           </div>
 
           {/* Win Rate */}
-          <div>
-            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Win Rate</div>
-            <div className="font-mono-numbers text-lg font-semibold">
-              {winRateStr}
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <BarChart3 className="w-4 h-4" />
+              <span className="text-xs uppercase tracking-wide">Win Rate</span>
             </div>
-            <div className="text-[10px] text-[#555]">
-              {winRate.wins}/{winRate.total}
-            </div>
+            <p className="text-3xl font-bold font-tabular" style={{ color: winRatePercent >= 50 ? 'var(--green)' : 'var(--amber)' }}>
+              {winRatePercent.toFixed(0)}%
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {winRate.wins}W / {winRate.total - winRate.wins}L ({tradeCount} trades)
+            </p>
           </div>
+        </div>
 
-          {/* Trades */}
-          <div>
-            <div className="text-[10px] text-[#555] uppercase tracking-wide mb-1">Trades</div>
-            <div className="font-mono-numbers text-lg font-semibold">
-              {tradeCount}
-            </div>
-            <div className="text-[10px] text-[#555]">
-              today
-            </div>
+        {/* Drawdown Gauge */}
+        <div className="mt-6 pt-6" style={{ borderTop: '1px solid var(--surface-card-border)' }}>
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs text-muted-foreground">Drawdown Gauge</span>
+            <span className="text-xs font-tabular text-muted-foreground">{portfolio.drawdownPercent.toFixed(1)}% / 20%</span>
+          </div>
+          <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--surface-subtle)' }}>
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${Math.min(portfolio.drawdownPercent / 20 * 100, 100)}%`,
+                backgroundColor: portfolio.drawdownPercent > 15 ? 'var(--red)' : portfolio.drawdownPercent > 10 ? 'var(--amber)' : 'var(--accent-primary)',
+              }}
+            />
           </div>
         </div>
       </div>

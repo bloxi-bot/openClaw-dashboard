@@ -55,12 +55,49 @@ export class ExecutorAgent extends BaseAgent {
     this.getClientFn = fn;
   }
 
+  private readonly historyFile = new URL('../../data/trade-history.json', import.meta.url).pathname;
+
+  private loadTradeHistory(): void {
+    try {
+      import('fs').then(fs => {
+        if (fs.existsSync(this.historyFile)) {
+          const raw = JSON.parse(fs.readFileSync(this.historyFile, 'utf-8'));
+          this.tradeHistory = raw.map((t: any) => ({
+            ...t,
+            openedAt: t.openedAt ? new Date(t.openedAt) : undefined,
+            closedAt: t.closedAt ? new Date(t.closedAt) : undefined,
+            idea: { ...t.idea, timestamp: new Date(t.idea.timestamp) },
+          }));
+          this.log(`Loaded ${this.tradeHistory.length} trades from history`);
+        }
+      });
+    } catch (e) {
+      this.log(`Could not load trade history: ${e}`, 'warn');
+    }
+  }
+
+  private saveTradeHistory(): void {
+    import('fs').then(fs => {
+      import('path').then(path => {
+        try {
+          fs.mkdirSync(path.dirname(this.historyFile), { recursive: true });
+          fs.writeFileSync(this.historyFile, JSON.stringify(this.tradeHistory, null, 2));
+        } catch (e) {
+          this.log(`Could not save trade history: ${e}`, 'warn');
+        }
+      });
+    });
+  }
+
   async init(): Promise<void> {
     // Use injected client if available
     if (this.getClientFn) {
       this.client = this.getClientFn();
     }
     this.log('Initializing trade executor');
+
+    // Load persisted trade history
+    this.loadTradeHistory();
     
     // Register handlers
     this.on('execute', this.handleExecute.bind(this));
@@ -411,6 +448,7 @@ export class ExecutorAgent extends BaseAgent {
       this.tradeHistory.pop();
     }
     
+    this.saveTradeHistory();
     this.broadcastTradeUpdate(trade);
   }
 

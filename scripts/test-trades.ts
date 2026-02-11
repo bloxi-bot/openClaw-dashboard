@@ -2,17 +2,16 @@ import 'dotenv/config';
 import { getLighterClient } from '../lib/lighter.js';
 
 const client = getLighterClient();
-const assets = ['BTC', 'ETH', 'SOL'];
 
 async function main() {
-  console.log('Opening test positions...\n');
+  console.log('Opening test positions ($1350 each)...\n');
   
-  for (const asset of assets) {
+  for (const asset of ['BTC', 'ETH', 'SOL']) {
     const marketData = await client.getMarketData(asset);
     const price = marketData.price;
-    const size = 1350 / price; // $1350 notional
+    const size = 1350 / price;
     
-    console.log(`Opening LONG ${asset} @ $${price.toFixed(2)} | Size: ${size.toFixed(4)} units`);
+    console.log(`LONG ${asset} @ $${price.toFixed(2)} | Size: ${size.toFixed(6)} units | Notional: $1,350`);
     
     const result = await client.placeMarketOrder({
       asset,
@@ -21,24 +20,24 @@ async function main() {
       slippage: 0.02,
     });
     
-    console.log(`${asset}: ${result.status} | Order: ${result.orderId?.slice(0,20) || 'n/a'}...\n`);
-    await new Promise(r => setTimeout(r, 1500));
+    console.log(`→ ${result.status} | Order: ${result.orderId?.slice(0,16) || 'n/a'}...\n`);
+    await new Promise(r => setTimeout(r, 2000));
   }
   
-  console.log('All positions opened! Waiting 2 minutes...\n');
+  console.log('✅ All positions opened! Check your dashboard.\n');
+  console.log('Closing in 2 minutes...');
+  
   await new Promise(r => setTimeout(r, 120000));
   
-  console.log('Closing all positions...\n');
+  console.log('\nClosing positions...\n');
   
-  for (const asset of assets) {
-    console.log(`Closing ${asset}...`);
+  for (const asset of ['BTC', 'ETH', 'SOL']) {
     const result = await client.closePosition(asset);
-    console.log(`${asset}: ${result.status}\n`);
-    await new Promise(r => setTimeout(r, 1500));
+    console.log(`Close ${asset}: ${result.status}`);
+    await new Promise(r => setTimeout(r, 2000));
   }
   
-  console.log('Done!');
-  await client.close();
+  console.log('\n✅ Done!');
   process.exit(0);
 }
 

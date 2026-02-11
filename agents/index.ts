@@ -174,7 +174,7 @@ async function main(): Promise<void> {
   // Broadcast status updates periodically
   setInterval(() => {
     server.broadcastStatus();
-  }, 5000);
+  }, 30000);
 }
 
 // Run if executed directly

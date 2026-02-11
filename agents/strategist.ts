@@ -56,8 +56,11 @@ export class StrategistAgent extends BaseAgent {
   };
   
   private pendingIdeas: Map<string, TradeIdea> = new Map();
-  private readonly signalTTL = 5 * 60 * 1000; // 5 min signal validity (tighter for volatile markets)
-  private readonly minConfidence = 36; // Require >50% confidence for trade execution
+  private lastTradeTime: number = 0;
+  private readonly tradeCooldown = 30 * 60 * 1000; // 30 min cooldown between trades
+  private readonly allowedAssets = ['SOL', 'ETH', 'BTC']; // All 3 majors
+  private readonly signalTTL = 15 * 60 * 1000; // 15 min signal validity — let trades breathe
+  private readonly minConfidence = 60; // Require >60% confidence — no low-conviction trades
 
   constructor() {
     super('strategist', {
@@ -78,11 +81,16 @@ export class StrategistAgent extends BaseAgent {
   }
 
   async tick(): Promise<void> {
+    // Cooldown check — don't overtrade
+    if (Date.now() - this.lastTradeTime < this.tradeCooldown) {
+      return; // Still in cooldown
+    }
+
     // Clean up stale signals
     this.pruneStaleSignals();
     
-    // Get unique assets with recent signals
-    const assets = this.getActiveAssets();
+    // Get unique assets with recent signals, filtered to allowed list
+    const assets = this.getActiveAssets().filter(a => this.allowedAssets.includes(a));
     
     for (const asset of assets) {
       const idea = this.evaluateAsset(asset);
@@ -141,6 +149,18 @@ export class StrategistAgent extends BaseAgent {
    */
   private handleFundingSignal(signal: FundingSignal): void {
     this.log(`💰 Funding signal: ${signal.asset} ${signal.direction} @ ${signal.confidence.toFixed(0)}% conf`);
+    
+    // Filter to allowed assets only
+    if (!this.allowedAssets.includes(signal.asset)) {
+      this.log(`Skipping funding signal for ${signal.asset} — not in allowed assets`);
+      return;
+    }
+
+    // Cooldown check
+    if (Date.now() - this.lastTradeTime < this.tradeCooldown) {
+      this.log(`Skipping funding signal — in cooldown`);
+      return;
+    }
     
     if (signal.confidence >= this.minConfidence) {
       const idea: TradeIdea = {
@@ -299,6 +319,7 @@ export class StrategistAgent extends BaseAgent {
     
     if (payload.approved) {
       this.log(`Trade approved: ${idea.direction} ${idea.asset}`);
+      this.lastTradeTime = Date.now(); // Start cooldown
       // Forward to executor
       this.send('executor', 'execute', { idea, riskParams: payload });
     } else {

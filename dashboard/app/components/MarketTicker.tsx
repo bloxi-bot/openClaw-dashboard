@@ -1,104 +1,73 @@
 'use client';
 
-import { useMarketPrices } from '../hooks/useMarketPrices';
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
+import { TrendingUp, TrendingDown } from 'lucide-react';
 
-interface MarketTickerProps {
-  assets?: string[];
-  testnet?: boolean;
+interface TickerData {
+  symbol: string;
+  price: number;
+  change24h: number;
 }
 
-export function MarketTicker({ assets = ['BTC', 'ETH', 'SOL'], testnet = true }: MarketTickerProps) {
-  const { prices, connected } = useMarketPrices(assets, testnet);
-  const [clock, setClock] = useState('--:--:--');
-  const flashRef = useRef<Map<string, 'up' | 'down' | null>>(new Map());
+interface MarketTickerProps {
+  assets: string[];
+}
 
-  // Update clock every second
+export function MarketTicker({ assets }: MarketTickerProps) {
+  const [prices, setPrices] = useState<TickerData[]>([]);
+
   useEffect(() => {
-    const updateClock = () => {
-      const now = new Date();
-      setClock(now.toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      }));
-    };
-
-    updateClock();
-    const interval = setInterval(updateClock, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Track price direction for flash animation
-  useEffect(() => {
-    prices.forEach((price, asset) => {
-      if (price.direction !== 'none') {
-        flashRef.current.set(asset, price.direction);
-        // Clear flash after animation
-        setTimeout(() => {
-          flashRef.current.set(asset, null);
-        }, 500);
+    const fetchPrices = async () => {
+      try {
+        const symbols = assets.map(a => `${a}USDT`);
+        const responses = await Promise.all(
+          symbols.map(s =>
+            fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${s}`)
+              .then(r => r.json())
+              .catch(() => null)
+          )
+        );
+        const data: TickerData[] = responses
+          .filter(r => r && r.symbol)
+          .map(r => ({
+            symbol: r.symbol.replace('USDT', ''),
+            price: parseFloat(r.lastPrice),
+            change24h: parseFloat(r.priceChangePercent),
+          }));
+        setPrices(data);
+      } catch (err) {
+        console.error('Failed to fetch prices:', err);
       }
-    });
-  }, [prices]);
-
-  const formatPrice = (price: number) => {
-    if (price >= 10000) return price.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-    if (price >= 100) return price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-  };
-
-  const formatChange = (change: number) => {
-    const sign = change >= 0 ? '+' : '';
-    return `${sign}${change.toFixed(1)}%`;
-  };
+    };
+    fetchPrices();
+    const interval = setInterval(fetchPrices, 10000);
+    return () => clearInterval(interval);
+  }, [assets]);
 
   return (
-    <div className="bg-[#111] border-b border-[#1a1a1a] h-10 flex items-center overflow-hidden">
-      {/* Market prices */}
-      <div className="flex items-center flex-1">
-        {assets.map((asset) => {
-          const data = prices.get(asset);
-          const flash = flashRef.current.get(asset);
-          const isUp = data ? data.change24h >= 0 : true;
-
+    <div className="glass px-4 py-2 overflow-x-auto scrollbar-hide" style={{ borderBottom: '1px solid var(--surface-card-border)' }}>
+      <div className="flex items-center gap-0 whitespace-nowrap">
+        {prices.map((ticker) => {
+          const isPositive = ticker.change24h >= 0;
           return (
-            <div
-              key={asset}
-              className={`ticker-item h-full flex items-center gap-3 transition-colors ${
-                flash === 'up' ? 'animate-flash-green' :
-                flash === 'down' ? 'animate-flash-red' : ''
-              }`}
-            >
-              <span className="text-[#888] text-xs font-medium">{asset}</span>
-              <span className="font-mono-numbers text-sm font-semibold">
-                ${data ? formatPrice(data.price) : '---'}
+            <div key={ticker.symbol} className="flex items-center gap-3 px-4 py-1">
+              <span className="text-sm font-medium" style={{ color: 'hsl(var(--foreground))' }}>{ticker.symbol}</span>
+              <span className="font-tabular text-sm" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                ${ticker.price.toLocaleString(undefined, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: ticker.price < 10 ? 4 : 2,
+                })}
               </span>
-              <span className={`font-mono-numbers text-xs ${
-                isUp ? 'text-[#00ff88]' : 'text-[#ff4444]'
-              }`}>
-                {isUp ? '▲' : '▼'}
-                {data ? formatChange(data.change24h) : '-.-%'}
+              <span className="flex items-center gap-1 font-tabular text-xs" style={{ color: isPositive ? 'var(--green)' : 'var(--red)' }}>
+                {isPositive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                {isPositive ? '+' : ''}{ticker.change24h.toFixed(2)}%
               </span>
             </div>
           );
         })}
-      </div>
-
-      {/* Connection status and clock */}
-      <div className="flex items-center gap-4 px-4">
-        <div className="flex items-center gap-2">
-          <div className={`w-1.5 h-1.5 rounded-full ${
-            connected ? 'bg-[#00ff88]' : 'bg-[#ff4444]'
-          }`} />
-          <span className="text-[10px] text-[#555] uppercase tracking-wide">
-            {connected ? 'LIVE' : 'OFFLINE'}
-          </span>
-        </div>
-        <div className="font-mono-numbers text-sm text-[#888] tabular-nums">
-          {clock}
-        </div>
+        {prices.length === 0 && (
+          <div className="text-sm text-muted-foreground animate-pulse">Loading market data...</div>
+        )}
       </div>
     </div>
   );
