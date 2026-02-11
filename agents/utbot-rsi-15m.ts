@@ -45,6 +45,8 @@ export class UTBotRSI15mAgent extends BaseAgent {
   // State tracking
   private utBotState: Map<string, UTBotState> = new Map();
   private lastSignal: Map<string, string> = new Map();
+  private entryTime: Map<string, number> = new Map(); // asset -> candle timestamp at entry
+  private readonly minHoldCandles = 3; // 3 candles = 45 min on 15m
 
   // Backtest support
   private candleProvider?: (asset: string, count: number) => Promise<Candle[]>;
@@ -131,21 +133,46 @@ export class UTBotRSI15mAgent extends BaseAgent {
       this.log(`[${asset}] UT Bot: ${utSignal.signal.toUpperCase()} @ $${currentPrice.toFixed(2)}, RSI: ${currentRSI.toFixed(1)}, Stop: $${utSignal.stopPrice.toFixed(2)}, ATR: $${atr[atr.length-1]?.toFixed(2) || '?'}`);
     }
     
-    // Check for trade conditions - Pure UT Bot (no RSI filter for comparison)
+    // Check minimum hold time before allowing signal reversal
+    const currentCandleTime = history[history.length - 1].time;
+    const entryT = this.entryTime.get(asset);
+    const candleDurationMs = 15 * 60 * 1000; // 15 min
+    const minHoldMs = this.minHoldCandles * candleDurationMs;
+    const isReversal = (lastSig === 'buy' && utSignal.signal === 'sell') ||
+                       (lastSig === 'sell' && utSignal.signal === 'buy');
+    
+    if (isReversal && entryT && (currentCandleTime - entryT) < minHoldMs) {
+      this.log(`[${asset}] ⏳ HOLD: min hold not met (${((currentCandleTime - entryT) / candleDurationMs).toFixed(1)}/${this.minHoldCandles} candles)`);
+      this.utBotState.set(asset, utSignal);
+      return;
+    }
+
+    // Check for trade conditions - UT Bot + RSI filter
     let idea: TradeIdea | null = null;
 
     if (utSignal.signal === 'buy' && lastSig !== 'buy') {
-      this.log(`[${asset}] 🎯 ENTRY: BUY signal (RSI: ${currentRSI.toFixed(1)})`);
-      idea = this.createTradeIdea(asset, 'long', currentPrice, currentRSI, utSignal.stopPrice);
+      // LONG only when RSI < 35 (oversold)
+      if (currentRSI < this.rsiOversold) {
+        this.log(`[${asset}] 🎯 ENTRY: BUY signal (RSI: ${currentRSI.toFixed(1)} < ${this.rsiOversold})`);
+        idea = this.createTradeIdea(asset, 'long', currentPrice, currentRSI, utSignal.stopPrice);
+      } else {
+        this.log(`[${asset}] ⏭️ SKIP BUY: RSI ${currentRSI.toFixed(1)} >= ${this.rsiOversold} (not oversold)`);
+      }
     } else if (utSignal.signal === 'sell' && lastSig !== 'sell') {
-      this.log(`[${asset}] 🎯 ENTRY: SELL signal (RSI: ${currentRSI.toFixed(1)})`);
-      idea = this.createTradeIdea(asset, 'short', currentPrice, currentRSI, utSignal.stopPrice);
+      // SHORT only when RSI > 65 (overbought)
+      if (currentRSI > this.rsiOverbought) {
+        this.log(`[${asset}] 🎯 ENTRY: SELL signal (RSI: ${currentRSI.toFixed(1)} > ${this.rsiOverbought})`);
+        idea = this.createTradeIdea(asset, 'short', currentPrice, currentRSI, utSignal.stopPrice);
+      } else {
+        this.log(`[${asset}] ⏭️ SKIP SELL: RSI ${currentRSI.toFixed(1)} <= ${this.rsiOverbought} (not overbought)`);
+      }
     }
     
     if (idea) {
       this.log(`📊 Trade idea: ${idea.direction.toUpperCase()} ${asset}`);
       // Send to risk for approval
       this.send('risk', 'risk_check', { idea });
+      this.entryTime.set(asset, currentCandleTime);
       this.lastSignal.set(asset, utSignal.signal);
     }
     

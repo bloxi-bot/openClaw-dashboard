@@ -40,14 +40,14 @@ export class RiskAgent extends BaseAgent {
     
     this.riskConfig = {
       maxDrawdownPercent: 20,
-      maxPositionPercent: 100,
-      maxPositionDollars: 150,       // Fixed $150 margin per position
-      maxLeverage: 9,                // 9x max leverage = $1,350 max notional
+      maxPositionPercent: 25,          // 25% of equity per trade
+      maxPositionDollars: 0,           // 0 = use percent-based sizing only
+      maxLeverage: 9,                // 9x max leverage
       maxTotalExposure: 100,
       minRiskRewardRatio: 2,
       defaultStopLossPercent: 25,    // 25% stop loss
       defaultTakeProfitPercent: 50,  // 50% TP (2:1 R:R)
-      maxConcurrentPositions: 5,
+      maxConcurrentPositions: 1,
     };
   }
 
