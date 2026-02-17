@@ -45,7 +45,12 @@ export class ExecutorAgent extends BaseAgent {
       interval: 15000, // Check orders every 15 seconds
     });
 
-    this.client = getLighterClient();
+    try {
+      this.client = getLighterClient();
+    } catch (e) {
+      console.log('[EXECUTOR] Lighter client not available:', (e as Error).message);
+      this.client = null as any;
+    }
   }
 
   /**
@@ -103,7 +108,7 @@ export class ExecutorAgent extends BaseAgent {
     this.on('execute', this.handleExecute.bind(this));
     
     // Verify connection
-    if (!this.client.canSign()) {
+    if (!this.client || !this.client.canSign()) {
       this.log('⚠️ No wallet configured - running in simulation mode', 'warn');
     } else {
       this.log(`Wallet: ${this.client.getAddress()}`);
